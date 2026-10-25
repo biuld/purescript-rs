@@ -85,3 +85,77 @@ fn primitive_linking_transfers_checked_identity_to_a_verified_function() {
     assert_eq!(module.declarations[0].ty, TypeId(4));
     module.verify().unwrap();
 }
+
+#[test]
+fn primitive_linking_keeps_saturated_nested_calls_free_of_wrapper_closures() {
+    use psrs_core::{Declaration, Expr, ExprKind};
+    let mut module = fixture(&[TypeId(4)]);
+    let span = module.span;
+    let expr = |kind, ty| Expr { kind, ty, span };
+    let binary_type = TypeId(module.types.len() as u32);
+    module.types.push(Type::Application(TypeId(3), TypeId(5)));
+    let add = SymbolId::new(ModuleId::INTRINSICS, 201);
+    module.externals.push(ExternalSymbol {
+        source_module: None,
+        symbol: add,
+        name: "add".into(),
+        kind: ExternalKind::Primitive(Intrinsic::IntAdd),
+        signature: None,
+    });
+    module.external_types.push(ExternalType {
+        symbol: add,
+        source_module: module.id,
+        ty: binary_type,
+    });
+    let sum = expr(
+        ExprKind::Application(
+            Box::new(expr(
+                ExprKind::Application(
+                    Box::new(expr(ExprKind::Global(add), binary_type)),
+                    Box::new(expr(ExprKind::Integer(40), TypeId(0))),
+                ),
+                TypeId(5),
+            )),
+            Box::new(expr(ExprKind::Integer(2), TypeId(0))),
+        ),
+        TypeId(0),
+    );
+    module.declarations.push(Declaration {
+        symbol: SymbolId::new(module.id, 0),
+        name: "main".into(),
+        name_span: span,
+        quantified: Vec::new(),
+        ty: TypeId(1),
+        value: expr(
+            ExprKind::Application(
+                Box::new(expr(
+                    ExprKind::Global(module.externals[0].symbol),
+                    TypeId(4),
+                )),
+                Box::new(sum),
+            ),
+            TypeId(1),
+        ),
+        span,
+    });
+    lower(&mut module, None).unwrap();
+    let ExprKind::IntrinsicCall {
+        intrinsic,
+        arguments,
+    } = &module.declarations[0].value.kind
+    else {
+        panic!("saturated conversion must not allocate a wrapper closure");
+    };
+    assert_eq!(*intrinsic, Intrinsic::IntToNumber);
+    assert!(matches!(
+        &arguments[0].kind,
+        ExprKind::IntrinsicCall { intrinsic: Intrinsic::IntAdd, arguments }
+        if matches!(arguments.as_slice(), [Expr { kind: ExprKind::Integer(40), .. }, Expr { kind: ExprKind::Integer(2), .. }])
+    ));
+    // The bare callable declaration still supports first-class use.
+    assert!(matches!(
+        module.declarations[1].value.kind,
+        ExprKind::Lambda { .. }
+    ));
+    module.verify().unwrap();
+}

@@ -387,3 +387,81 @@ library Int clamping and the ECMAScript round tie policy remain library-owned.
 
 This extension does not establish completion of the scalar topic or add MIR
 constant folding for these operations.
+
+## Saturated primitive elaboration: 2026-10-25
+
+Starting checkout: `master` at `84f81d56`, with only the existing untracked
+`output/` directory. This is a #101 runtime-coverage slice. The package stays
+`b817f3d` / `fnv1a64-v1:acd7fdd2f2a78577`; all 479 payload files match the
+accepted initialization-board baseline.
+
+The baseline records `2288.purs` exceeding the ten-second guest bound. A
+pre-change current-checkout release run reproduces it. Both compiler diagnosis
+reports `/tmp/psrs-2288-{before,after}.json` accept the same source/library
+inputs. Its P9 MIR has five `ClosureNew` and five `ClosureCall` operations per
+`sliceRange` iteration before this change and none afterward. Mandatory
+primitive linking introduced these immediately applied wrappers after P7 had
+already completed, so optional Core inlining could not remove them.
+
+`psrs-core::primitive` now recognizes saturated checked primitive identities
+by registered arity before expanding bare globals. It elaborates operands in
+source order and produces the existing typed operation, retaining the original
+operation occurrence's provenance across module inlining. Bare and partial
+applications keep their typed lambda expansion. The owning linking boundary
+still verifies the complete candidate before publishing it. No library
+algorithm, registry or execution-limit change is involved.
+
+### Complete runtime acceptance
+
+The final audited result is **317/340**, recovering only `2288.purs` with no
+lost agreement. All 317 completions exit zero. All 365 roots, 25 unchanged FFI
+exclusions and 74 support sources are accounted for, with exact coverage of
+439 corpus sources, 1,206 compiler input files and 479 package payload files.
+The 23 residual programs are 11 P5 typecheck, three P5 kind check, five P3
+resolve, two P0 lex, `TCOMutRec`'s unchanged assertion trap, and BigFunction's
+incomplete allocation failure (-6, 37.005 seconds under 8 GiB). No residual
+failure observation changes. No guest timeout remains.
+
+The complete evidence is `/tmp/psrs-scoreboard-next-acceptance/`:
+`summary.json`, `results.json`, `measurement.json`, `acceptance-audit.json`,
+every root's log and the archived compiler/library inputs. The frozen suite
+SHA-256 is `5e51a2831a1634a606b5787e760e66aab0e20396481862dd5ec9a8aead6d71e8`.
+Wasmtime is 48.0.1, with four workers, the unchanged ten-second guest bound,
+524288-byte engine stack and compiler bounds.
+
+The result combines 94 retained complete executions from
+`/tmp/psrs-scoreboard-next-full-r3/` and a successful 271-root continuation in
+`/tmp/psrs-scoreboard-next-runtime-remaining/`. An independent temporary build
+filled `/tmp`; the first runner exited 1 when `Conditional` could not write
+its component. After cleaning that build, all unretained/incomplete cases were
+repeated. Both cohorts have identical executable and input hashes, package,
+engine and resource limits. The continuation exits 0 in 1,635.631 seconds;
+no combined elapsed time is claimed. Aggregation and artifact audit scripts
+are `/tmp/psrs-scoreboard-next-{combine,audit}.py`. Later independent builds
+use the project `target/` directory rather than bounded `/tmp` storage.
+
+### Validation and scope
+
+Required-runtime workspace validation exits 0: 79 targets, 2,412 passed,
+zero failed and seven ignored. Formatting and Clippy with warnings denied pass.
+The separately executed frontend boards retain L1 904/908, L2 76/76,
+L3 50/50, L4 65/65, L5 101/101 and role agreement 12/12. Logs are
+`/tmp/psrs-scoreboard-next-workspace-r3.log`,
+`/tmp/psrs-scoreboard-next-clippy-final.log` and
+`/tmp/psrs-scoreboard-next-frontend-r3.log`.
+
+Regression tests cover wrapper-free nested saturated calls, bare callable
+retention, operand evaluation exactly once in source order through shared
+array writes, trapping operands even when multiplied by zero, and imported
+operation provenance. All 20 integration tests pass, including the exact
+`unsafeCoerce` byte range. An incompatible scalar-to-array coercion still
+fails at P8, now through aggregate conversion rather than a wrapper capture.
+A separate CLI artifact executes in 0.740 seconds and prints `10000\nDone\n`
+with exit 0 and empty stderr; `/tmp/psrs-2288-after-execution.json` retains its
+hash. This focused timing is not a general performance guarantee.
+
+This establishes one recovery, not completion of #101 or the runtime gate.
+Its first-execution `Corpus cases` recount is one (`TCOMutRec`). BigFunction
+remains an incomplete compiler verdict rather than an assigned compiler-stage
+or guest failure. Output is observed, not globally compared against upstream
+execution goldens.

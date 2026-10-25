@@ -649,6 +649,15 @@ array-mapping ABI adapter is insufficient for mutation: the adapter can copy the
 array and direct writes at the copy. Occurrence expansion retains the exact
 array representation required by the call, including aliases and partial calls.
 
+A saturated application of a checked primitive identity elaborates directly to
+the typed primitive operation (or the checked representation cast for unsafe
+coercion), preserving operand order, types and source spans. Bare values and
+partial applications retain the typed lambda elaboration. Primitive linking
+runs after P7, so it must not introduce immediately applied wrapper closures
+for a call that already supplies the primitive's registered arity. This uses
+the same identity registry and operation verification as the callable path;
+it is independent of optional inlining budgets.
+
 The compiler provides small storage operations, not one intrinsic per stdlib
 algorithm. `arrayFill :: forall a. Int -> a -> Array a` allocates a fresh array
 fully initialized with one checked value; a negative length traps. Its MIR form
