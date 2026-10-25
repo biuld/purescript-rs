@@ -233,9 +233,9 @@ struct PlannedType {
 }
 
 /// Allocates IDs and symbols for a module's type declarations and reports
-/// conflicts in the shared uppercase namespace (`DeclConflict`), matching the
-/// order `purs` checks: constructors against earlier declarations first, then
-/// the type name, so `data T = T` is allowed but a second `data T` is not.
+/// conflicts within the type and constructor namespaces (`DeclConflict`). A
+/// class name conflicts with either namespace. Constructors are checked first,
+/// then the type name, matching the declaration-checking order in `purs`.
 fn plan_type_declarations(
     module_id: ModuleId,
     declarations: &[ast::TypeDeclaration],
@@ -251,7 +251,7 @@ fn plan_type_declarations(
     let mut plans = Vec::with_capacity(declarations.len());
     let mut type_names = HashMap::new();
     let mut opaque_types = HashSet::new();
-    let mut uppercase: HashSet<String> = HashSet::new();
+    let mut constructor_held_names: HashSet<String> = HashSet::new();
     // Type names already held by a class declaration, so a collision is
     // classified: two classes sharing one name are the official
     // `DuplicateTypeClass`, and any other pair stays a `DeclConflict`.
@@ -266,7 +266,8 @@ fn plan_type_declarations(
         let mut constructor_names = HashSet::new();
         for constructor in type_constructors(declaration) {
             if !constructor_names.insert(constructor.name.text.clone())
-                || uppercase.contains(&constructor.name.text)
+                || constructor_held_names.contains(&constructor.name.text)
+                || class_held_names.contains(&constructor.name.text)
             {
                 errors.push(ResolveError::named(
                     ResolveErrorKind::DeclConflict,
@@ -282,7 +283,10 @@ fn plan_type_declarations(
                 .or_insert(symbol);
         }
 
-        if uppercase.contains(&name.text) {
+        if type_names.contains_key(&name.text)
+            || (matches!(declaration, ast::TypeDeclaration::Class(_))
+                && constructor_held_names.contains(&name.text))
+        {
             let kind = if matches!(declaration, ast::TypeDeclaration::Class(_))
                 && class_held_names.contains(&name.text)
             {
@@ -298,9 +302,8 @@ fn plan_type_declarations(
         if matches!(declaration, ast::TypeDeclaration::Foreign(_)) {
             opaque_types.insert(id);
         }
-        uppercase.insert(name.text.clone());
         for constructor in type_constructors(declaration) {
-            uppercase.insert(constructor.name.text.clone());
+            constructor_held_names.insert(constructor.name.text.clone());
         }
         type_names.insert(name.text.clone(), id);
 
@@ -352,3 +355,6 @@ fn foreign_symbol(module_id: ModuleId, index: usize) -> SymbolId {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod namespace_tests;

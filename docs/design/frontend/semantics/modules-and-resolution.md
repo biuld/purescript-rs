@@ -34,6 +34,14 @@ qualified, selective, or hidden, and exports can re-export imported
 declarations. Stable identities let later passes refer to declarations
 without repeating name lookup.
 
+Type names and data-constructor names occupy separate namespaces: a
+constructor of one data type may share the name of another data or newtype
+declaration, in either declaration order. A class name conflicts with both a
+type name and a constructor name. Duplicate constructors, duplicate type
+names and duplicate class names remain errors; classes retain the specific
+`DuplicateTypeClass` code. Declaration planning owns these collision checks,
+and imports and exports retain the distinct type and constructor identities.
+
 The function arrow `(->)` is builtin. `(~>)` is an ordinary type-operator alias:
 bare and infix uses require a declaration or visible import, including the
 alias's target identity. Missing or hidden aliases report `UnknownName`; neither
