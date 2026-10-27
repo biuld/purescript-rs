@@ -128,3 +128,14 @@ The #183 code remains outside this Core-only checkout. A replacement full-board
 measurement belongs to the combined integrated candidate; the formal board
 stays 320/340 until that run completes and its inputs are audited. Official
 library sources and the package lock are unchanged.
+
+
+### Combined consumer acceptance (2026-10-27)
+
+The [integrated record-comparison candidate](record-comparison-deriving.md)
+subsequently completes the full runtime board at **322/340**, recovering both
+forced consumers with no lost agreement against 320/340. The complete 365-root
+run exits zero in 1734.256 seconds; all agreeing program exits are zero. All
+input hashes, unchanged FFI exclusions and library payloads are audited. This
+is combined acceptance with #183, separate from the Core-only validation above.
+The wider runtime gate remains open.

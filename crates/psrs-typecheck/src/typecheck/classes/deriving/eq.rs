@@ -1,3 +1,4 @@
+use super::comparison::{field_comparisons, needs_higher_kinded_comparison};
 use super::*;
 use crate::typecheck::classes::deriving::syntax::{
     case_expr, constructor_pattern, if_expr, lambda, wildcard_pattern,
@@ -24,10 +25,9 @@ impl Checker {
                 };
                 self.env.type_declarations.get(type_id).map(|declaration| {
                     declaration.constructors.iter().any(|constructor| {
-                        constructor
-                            .fields
-                            .iter()
-                            .any(|field| is_applied_variable(&self.normalize_deriving_type(field)))
+                        constructor.fields.iter().any(|field| {
+                            needs_higher_kinded_comparison(&self.normalize_deriving_type(field))
+                        })
                     })
                 })
             })
@@ -166,27 +166,17 @@ fn derive_eq_field_tests(
     eq1_method: Option<SymbolId>,
     span: TextRange,
 ) -> hir::Expr {
-    fields
-        .iter()
-        .zip(left_fields)
-        .zip(right_fields)
-        .map(|((field, left), right)| {
-            let method = if is_applied_variable(field) {
-                eq1_method.unwrap_or(eq_method)
-            } else {
-                eq_method
-            };
-            let method = global_expr(method, span);
-            apply_expr(
-                apply_expr(method, local_expr(left.id, span), span),
-                local_expr(right.id, span),
-                span,
-            )
-        })
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .fold(boolean_literal(true, span), |rest, test| {
-            if_expr(test, rest, boolean_literal(false, span), span)
-        })
+    field_comparisons(
+        fields,
+        left_fields,
+        right_fields,
+        eq_method,
+        eq1_method,
+        span,
+    )
+    .into_iter()
+    .rev()
+    .fold(boolean_literal(true, span), |rest, test| {
+        if_expr(test, rest, boolean_literal(false, span), span)
+    })
 }

@@ -198,6 +198,18 @@ the rule.
 and `compare1 = compare`, typed at the applied argument, so the matching
 monomorphic instance supplies the dictionary.
 
+Eq and Ord share a traversal of each synonym-expanded constructor field.
+A closed record is decomposed recursively in canonical label order, including
+record constructor applications and closed row-tail aliases. Empty records
+contribute True or EQ. A leaf whose immediate type application head is a type
+variable uses `eq1` or `compare1`; other leaves use `eq` or `compare` through
+ordinary checked evidence. Ord combines the leaves lexicographically.
+An open record stays one ordinary Eq/Ord obligation over its full type, so
+unknown tail fields are never omitted. The higher-kinded method lookup and
+generated projections use the same traversal. Generated accesses retain the
+local derivation-site range, including when a field type expands an imported
+alias.
+
 ### Newtype deriving
 
 `derive newtype instance C ... T` resolves `T` to a locally declared newtype,

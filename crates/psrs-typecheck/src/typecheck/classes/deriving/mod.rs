@@ -1,6 +1,7 @@
 use super::super::*;
 
 mod bifunctor;
+mod comparison;
 mod contravariant;
 mod eq;
 mod foldable;

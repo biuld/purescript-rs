@@ -22,6 +22,14 @@ agreement. Producer-owned heads retain kinds and contexts through the same
 closed semantic codec as values. Required-runtime workspace validation passes
 with 2428 tests. Nested-record Eq/Ord corpus reconciliation remains separate.
 
+The [2026-10-27 record-comparison slice](record-comparison-deriving.md), with
+checked Core row residuals, recovers `DerivingFunctor` and `DerivingTraversable`
+in a complete 322/340 board with no lost agreement. Data/newtype executions
+cover closed-record recursion, canonical Ord ordering, imports and aliases;
+open tails and missing leaf constraints remain checked obligations. Twelve
+additional purs differential observations agree. Required-runtime workspace
+validation passes with 2433 tests.
+
 ## Acceptance matrix
 
 | ID | Requirement | Required evidence | State |
