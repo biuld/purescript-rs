@@ -14,6 +14,7 @@ mod reflectable;
 mod reports;
 mod residual_constraints;
 mod rows;
+mod self_exports;
 mod symbol_reflection;
 
 type SourceFile = (&'static str, &'static str);

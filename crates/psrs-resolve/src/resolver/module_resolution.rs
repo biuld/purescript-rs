@@ -275,7 +275,20 @@ pub(crate) fn resolve_ast_module(
             )
         })
         .collect();
-    let exports = resolver.build_exports(module_id, &types, &declarations, &instances);
+    let local_interface = super::interface::Interface::local(
+        &declarations,
+        &resolver.externals,
+        &types,
+        &local_fixities,
+    );
+    let exports = resolver.build_exports(
+        &module.name,
+        module_id,
+        &local_interface,
+        &types,
+        &declarations,
+        &instances,
+    );
 
     if resolver.errors.is_empty() {
         let resolved = hir::Module {

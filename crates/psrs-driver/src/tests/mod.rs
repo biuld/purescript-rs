@@ -44,6 +44,7 @@ mod primitive_foreign;
 mod record_storage;
 mod runtime_storage;
 mod scalars;
+mod self_exports;
 mod semigroup;
 mod show;
 mod uninhabited;

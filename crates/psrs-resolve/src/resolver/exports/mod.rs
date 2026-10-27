@@ -11,6 +11,8 @@ use std::collections::{HashMap, HashSet};
 
 mod import_scope;
 mod instance_visibility;
+mod local;
+mod members;
 mod transitive;
 use instance_visibility::instance_is_public;
 
@@ -42,7 +44,9 @@ impl Resolver {
     /// declaration to another declaration that is not exported.
     pub(super) fn build_exports(
         &mut self,
+        module_name: &ast::Name,
         module_id: ModuleId,
+        local: &super::interface::Interface,
         types: &[hir::TypeDeclaration],
         declarations: &[hir::Declaration],
         instances: &[hir::InstanceDeclaration],
@@ -53,7 +57,13 @@ impl Resolver {
             .map(|declaration| (declaration.id, declaration))
             .collect();
         let mut exports = ExportAccumulator::default();
-        for item in items.items {
+        // Explicit references filter the local interface before module exports
+        // are elaborated, even when they follow a module reference in source.
+        let (modules, names): (Vec<_>, Vec<_>) = items
+            .items
+            .into_iter()
+            .partition(|item| matches!(item, ast::ExportRef::Module(_)));
+        for item in names.into_iter().chain(modules) {
             match item {
                 ast::ExportRef::Value(name) => {
                     if let Some(symbol) = self.lookup_export(&name.text) {
@@ -95,8 +105,7 @@ impl Resolver {
                                 TypeReference::Builtin(_) => None,
                             };
                             let declaration = declaration_id.and_then(|id| own.get(&id).copied());
-                            let constructors =
-                                self.export_members(declaration, members.as_ref(), &name);
+                            let constructors = self.export_members(declaration, members.as_ref());
                             let opaque = declaration.is_some_and(|declaration| {
                                 declaration.kind == TypeDeclarationKind::Foreign
                             }) || declaration_id
@@ -136,10 +145,15 @@ impl Resolver {
                     }
                 }
                 ast::ExportRef::Module(name) => {
-                    self.reexport_module(&name, &mut exports);
+                    if name.text == module_name.text {
+                        self.reexport_local(local, &name, &mut exports);
+                    } else {
+                        self.reexport_module(&name, &mut exports);
+                    }
                 }
             }
         }
+        self.check_constructor_exports(types, &exports.types);
         self.check_transitive_exports(
             types,
             declarations,
@@ -256,7 +270,19 @@ impl Resolver {
                     request.name_span,
                 );
             }
-            Some(_) => {}
+            Some(_) => {
+                if let Some(constructors) = request.constructors
+                    && let Some(existing) =
+                        exports.types.iter_mut().find(|ty| ty.name == request.name)
+                {
+                    let exported = existing.constructors.get_or_insert_with(Vec::new);
+                    for constructor in constructors {
+                        if !exported.contains(&constructor) {
+                            exported.push(constructor);
+                        }
+                    }
+                }
+            }
             None => {
                 exports
                     .type_sources
@@ -360,7 +386,7 @@ impl Resolver {
                         reference: imported.reference,
                         name: imported.name.clone(),
                         name_span: name.span,
-                        is_class: false,
+                        is_class: imported.is_class,
                         constructors: (!imported.constructors.is_empty()).then(|| {
                             imported
                                 .constructors
@@ -373,57 +399,6 @@ impl Resolver {
                 );
             }
         }
-    }
-
-    fn export_members(
-        &mut self,
-        declaration: Option<&hir::TypeDeclaration>,
-        members: Option<&ast::TypeMembers>,
-        name: &ast::Name,
-    ) -> Option<Vec<SymbolId>> {
-        let members = members?;
-        let declaration = declaration?;
-        if members.all {
-            return Some(
-                declaration
-                    .constructors
-                    .iter()
-                    .map(|constructor| constructor.symbol)
-                    .collect(),
-            );
-        }
-        // `Format()` exports the type and none of its constructors.
-        if members.names.is_empty() {
-            return Some(Vec::new());
-        }
-        let mut symbols = Vec::new();
-        for member in &members.names {
-            match declaration
-                .constructors
-                .iter()
-                .find(|constructor| constructor.name == member.text)
-            {
-                Some(constructor) => symbols.push(constructor.symbol),
-                None => self.report(
-                    ResolveErrorKind::UnknownExportDataConstructor,
-                    member.text.clone(),
-                    member.span,
-                ),
-            }
-        }
-        // An explicit constructor list must name every constructor of the type.
-        let missing = declaration
-            .constructors
-            .iter()
-            .any(|constructor| !symbols.contains(&constructor.symbol));
-        if missing {
-            self.report(
-                ResolveErrorKind::TransitiveDctorExportError,
-                name.text.clone(),
-                name.span,
-            );
-        }
-        Some(symbols)
     }
 
     fn imported_opaque(&self, id: TypeId) -> bool {

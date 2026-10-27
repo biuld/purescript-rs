@@ -1,4 +1,4 @@
-use super::super::names::PRIM_TYPES;
+use super::names::PRIM_TYPES;
 use psrs_hir::{self as hir, Intrinsic, SymbolId, TypeId, TypeReference};
 use std::collections::{HashMap, HashSet};
 
@@ -112,6 +112,9 @@ impl Interface {
                     .collect::<HashMap<_, _>>();
                 for exported in &exports.types {
                     types.insert(exported.name.clone(), exported.reference);
+                    if exported.is_class {
+                        class_members.insert(exported.name.clone(), Vec::new());
+                    }
                     let TypeReference::Named(id) = exported.reference else {
                         continue;
                     };
@@ -177,51 +180,86 @@ impl Interface {
                 }
             }
             None => {
-                for declaration in &module.declarations {
-                    values.insert(declaration.name.clone(), declaration.symbol);
-                }
-                for external in &module.externals {
-                    if external.kind.requires_checked_signature() {
-                        values.insert(external.name.clone(), external.symbol);
+                return Self::local(
+                    &module.declarations,
+                    &module.externals,
+                    &module.types,
+                    &module.fixities,
+                );
+            }
+        }
+
+        Self {
+            values,
+            types,
+            value_fixities,
+            type_fixities,
+            constructors,
+            class_members,
+            opaque,
+        }
+    }
+    /// Builds the complete interface owned by local declarations, independently
+    /// of the module's export list and of the identities targeted by aliases.
+    pub(super) fn local(
+        declarations: &[hir::Declaration],
+        externals: &[hir::ExternalSymbol],
+        local_types: &[hir::TypeDeclaration],
+        fixities: &[hir::Fixity],
+    ) -> Self {
+        let mut values = HashMap::new();
+        let mut types = HashMap::new();
+        let mut value_fixities = HashMap::new();
+        let mut type_fixities = HashMap::new();
+        let mut constructors = HashMap::new();
+        let mut class_members = HashMap::new();
+        let mut opaque = HashSet::new();
+        for declaration in declarations {
+            values.insert(declaration.name.clone(), declaration.symbol);
+        }
+        for external in externals {
+            if external.kind.requires_checked_signature() {
+                values.insert(external.name.clone(), external.symbol);
+            }
+        }
+        for declaration in local_types {
+            types.insert(
+                declaration.name.clone(),
+                TypeReference::Named(declaration.id),
+            );
+            if declaration.kind == hir::TypeDeclarationKind::Foreign {
+                opaque.insert(declaration.id);
+            }
+            if declaration.kind == hir::TypeDeclarationKind::Class {
+                class_members.insert(declaration.name.clone(), Vec::new());
+            }
+            for constructor in &declaration.constructors {
+                values.insert(constructor.name.clone(), constructor.symbol);
+                constructors
+                    .entry(declaration.name.clone())
+                    .or_insert_with(Vec::new)
+                    .push((constructor.name.clone(), constructor.symbol));
+            }
+            for member in &declaration.members {
+                values.insert(member.name.clone(), member.symbol);
+                class_members
+                    .entry(declaration.name.clone())
+                    .or_insert_with(Vec::new)
+                    .push((member.name.clone(), member.symbol));
+            }
+        }
+        for fixity in fixities {
+            match fixity.namespace {
+                hir::FixityNamespace::Value => {
+                    if let hir::FixityTarget::Value(symbol) = fixity.target {
+                        values.insert(fixity.operator.clone(), symbol);
+                        value_fixities.insert(fixity.operator.clone(), fixity.clone());
                     }
                 }
-                for declaration in &module.types {
-                    types.insert(
-                        declaration.name.clone(),
-                        TypeReference::Named(declaration.id),
-                    );
-                    if declaration.kind == hir::TypeDeclarationKind::Foreign {
-                        opaque.insert(declaration.id);
-                    }
-                    for constructor in &declaration.constructors {
-                        values.insert(constructor.name.clone(), constructor.symbol);
-                        constructors
-                            .entry(declaration.name.clone())
-                            .or_insert_with(Vec::new)
-                            .push((constructor.name.clone(), constructor.symbol));
-                    }
-                    for member in &declaration.members {
-                        values.insert(member.name.clone(), member.symbol);
-                        class_members
-                            .entry(declaration.name.clone())
-                            .or_insert_with(Vec::new)
-                            .push((member.name.clone(), member.symbol));
-                    }
-                }
-                for fixity in &module.fixities {
-                    match fixity.namespace {
-                        hir::FixityNamespace::Value => {
-                            if let hir::FixityTarget::Value(symbol) = fixity.target {
-                                values.insert(fixity.operator.clone(), symbol);
-                                value_fixities.insert(fixity.operator.clone(), fixity.clone());
-                            }
-                        }
-                        hir::FixityNamespace::Type => {
-                            if let hir::FixityTarget::Type(reference) = fixity.target {
-                                types.insert(fixity.operator.clone(), reference);
-                                type_fixities.insert(fixity.operator.clone(), fixity.clone());
-                            }
-                        }
+                hir::FixityNamespace::Type => {
+                    if let hir::FixityTarget::Type(reference) = fixity.target {
+                        types.insert(fixity.operator.clone(), reference);
+                        type_fixities.insert(fixity.operator.clone(), fixity.clone());
                     }
                 }
             }

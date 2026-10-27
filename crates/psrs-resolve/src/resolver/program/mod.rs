@@ -13,9 +13,7 @@ mod primitive_interface_tests;
 #[cfg(test)]
 mod tests;
 
-mod interface;
-
-use interface::Interface;
+use super::interface::Interface;
 
 /// Whether the compiler provides `name` as a primitive interface rather than
 /// from source. A library file with the same name must not shadow it.
@@ -260,12 +258,7 @@ fn build_import(
                     symbols.push(imported(*symbol, name, name, import.span));
                 }
                 for (name, reference) in &interface.types {
-                    let mut imported = imported_type(
-                        *reference,
-                        name,
-                        import.span,
-                        reference_is_opaque(interface, *reference),
-                    );
+                    let mut imported = imported_type(*reference, name, import.span, interface);
                     imported.constructors = interface
                         .constructors
                         .get(name)
@@ -299,12 +292,7 @@ fn build_import(
                 }
                 for (name, reference) in &interface.types {
                     if !hidden.contains(name) {
-                        let mut imported = imported_type(
-                            *reference,
-                            name,
-                            import.span,
-                            reference_is_opaque(interface, *reference),
-                        );
+                        let mut imported = imported_type(*reference, name, import.span, interface);
                         imported.constructors = interface
                             .constructors
                             .get(name)
@@ -329,12 +317,8 @@ fn build_import(
                                 unknown_import(module_index, name, errors);
                                 continue;
                             };
-                            let mut imported_ty = imported_type(
-                                reference,
-                                &name.text,
-                                name.span,
-                                reference_is_opaque(interface, reference),
-                            );
+                            let mut imported_ty =
+                                imported_type(reference, &name.text, name.span, interface);
                             match members {
                                 None => {}
                                 Some(members) if members.all => {
@@ -388,7 +372,7 @@ fn build_import(
                                         TypeReference::Named(id),
                                         &name.text,
                                         name.span,
-                                        interface.opaque.contains(&id),
+                                        interface,
                                     ));
                                 }
                                 Some(TypeReference::Builtin(_)) | None => {
@@ -402,10 +386,7 @@ fn build_import(
                                     if interface.type_fixities.contains_key(&name.text) =>
                                 {
                                     types.push(imported_type(
-                                        reference,
-                                        &name.text,
-                                        name.span,
-                                        reference_is_opaque(interface, reference),
+                                        reference, &name.text, name.span, interface,
                                     ));
                                 }
                                 _ => unknown_import(module_index, name, errors),
@@ -474,13 +455,14 @@ fn imported_type(
     reference: TypeReference,
     name: &str,
     span: TextRange,
-    opaque: bool,
+    interface: &Interface,
 ) -> ImportedType {
     ImportedType {
         reference,
         name: name.to_string(),
         span,
-        opaque,
+        opaque: reference_is_opaque(interface, reference),
+        is_class: interface.class_members.contains_key(name),
         constructors: Vec::new(),
     }
 }

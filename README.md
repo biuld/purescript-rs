@@ -50,11 +50,11 @@ what remains in each layer.
 | Gate | Measured | Scope |
 | --- | --- | --- |
 | L0/L1 lexing, layout, parsing | 904/908 | non-FFI `layout`, `passing`, `failing`, `warning` files; the four differences are recorded DEC-16 intentional differences |
-| L2 resolution | 76/76 failing, 405/413 passing | official `errorCode`s; `IncorrectAnonymousArgument` 4/4; 4 passing files stop at P3 and 4 at P0; no harness blockers; reconfirmed 2026-10-27 |
+| L2 resolution | 76/76 failing, 407/413 passing | official `errorCode`s; `IncorrectAnonymousArgument` 4/4; 2 passing files stop at P3 and 4 at P0; no harness blockers; remeasured 2026-10-27 after module self exports |
 | L3 kinds | 50/50 failing | official kind `errorCode`s; `QuantificationCheckFailureInKind` 1/1; `QuantificationCheckFailureInType` 1/1; `KindsDoNotUnify` 24/24; reconfirmed 2026-10-27 |
 | L4 types | 65/65 failing | official `errorCode`s; `TypesDoNotUnify` 41/41; `HoleInferredType` 10/10; `IncorrectConstructorArity` 3/3; `PropertyIsMissing` 2/2; `AdditionalProperty` 1/1; reconfirmed 2026-10-27 |
 | L5 classes | 101/101 failing | official `errorCode`s; `NoInstanceFound` 53/53; `PossiblyInfiniteCoercibleInstance` 1/1; `CannotDeriveNewtypeForData` 1/1; reconfirmed 2026-10-27 |
-| L6/M7 runtime | 322/340 programs | all exit 0; 18 do not agree: 8 P5 typecheck, 3 P5 kinds, 3 P3 resolve, 2 P0 lex, one assertion trap and BigFunction without a compiler verdict under its 8 GiB bound. All 365 roots, 74 support sources and 25 FFI exclusions are accounted for. Remeasured 2026-10-27 with four bounded workers: `DerivingFunctor` and `DerivingTraversable` recover against 320/340, with no lost agreement and unchanged package/runtime limits. The complete inventory takes 1734.256 seconds. See [record-comparison acceptance](docs/implementation/frontend/record-comparison-deriving.md) and [D-04](docs/design/D-04-suite-roadmap.md). |
+| L6/M7 runtime | 323/340 programs | all exit 0; 17 do not agree: 8 P5 typecheck, 3 P5 kinds, 2 P3 resolve, 2 P0 lex, one assertion trap and BigFunction without a compiler verdict under its 8 GiB bound. All 365 roots, 74 support sources and 25 FFI exclusions are accounted for. Remeasured 2026-10-27 with four bounded workers: `ModuleExportSelf` recovers against 322/340, with no lost agreement and unchanged package/runtime limits. The complete inventory takes 1823.225 seconds. See [self-export acceptance](docs/implementation/frontend/module-self-exports.md) and [D-04](docs/design/D-04-suite-roadmap.md). |
 | M8 warnings, optimization | not measured | no scoreboard exists |
 
 Frontend counts use source files; runtime counts use program roots with their

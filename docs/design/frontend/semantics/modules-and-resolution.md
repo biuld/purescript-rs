@@ -81,6 +81,32 @@ the combined scope by the same qualified lookup relation and reports
 Unqualified lookup combines local declarations and permitted imports and
 rejects ambiguity.
 
+A `module Current` export referring to the current module exposes the complete
+local declaration interface, using the same interface builder as an implicit
+export list. It includes local values, foreign values, types and constructors,
+classes and methods, and locally declared value/type operator aliases. The
+alias belongs to this interface even when its target is imported or builtin;
+ownership is determined by the alias declaration, not by the target ID. Other
+imported names remain hidden unless independently exported. Self exports
+are elaborated after explicit name references have filtered the interface.
+Within each namespace they use a left-biased union: an existing explicit or
+earlier module export keeps its entry. An explicit constructor filter therefore
+survives a self export in either source order. Repeated explicit type exports
+combine their constructor sets before module elaboration. Imported module
+exports retain their ordinary conflict checks, so reversing two module exports
+can change whether a conflict is reported. All forms retain transitive-export
+checks and introduce no graph edge for a self reference.
+
+Constructor completeness is checked on the merged export interface: a nonempty
+constructor set must expose all constructors of its local type. Separate
+references such as `T(A), T(B)` can satisfy this jointly. Resolving one reference
+checks that its named constructors exist; it does not require that reference
+alone to expose the complete set. Empty constructor filters remain valid.
+
+Import metadata preserves whether an exported type identity denotes a class.
+The interface producer owns this fact; downstream reexports carry it without
+guessing from a name or consulting a source declaration in another module.
+
 Instance dictionary names follow the module's declared-identifier conflict
 rules: a named instance may not reuse another instance name, and a named
 instance may not collide with an ordinary value (`DuplicateInstance` and

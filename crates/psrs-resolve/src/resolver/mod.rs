@@ -16,6 +16,7 @@ mod bootstrap;
 mod exports;
 mod fixities;
 mod instances;
+mod interface;
 mod module_resolution;
 mod names;
 mod operators;

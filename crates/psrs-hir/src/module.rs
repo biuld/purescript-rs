@@ -25,6 +25,8 @@ pub struct ImportedType {
     /// Importers must keep that nominal identity; the declaring module is not
     /// consulted again when a signature mentions the type.
     pub opaque: bool,
+    /// The exported declaration is a class, rather than a data type or synonym.
+    pub is_class: bool,
     /// Data constructors brought in with this type. A `module` re-export
     /// publishes these, so `Ordering(..)` stays available through `Data.Ord`.
     pub constructors: Vec<(String, SymbolId)>,
