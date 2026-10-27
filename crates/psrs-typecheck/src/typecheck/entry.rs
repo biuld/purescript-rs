@@ -95,6 +95,7 @@ pub fn typecheck_module_with_checked_kinds(
             module_names: &module_names,
             checked_kinds,
             checked_values: &HashMap::new(),
+            checked_instances: &HashMap::new(),
         },
     )
 }
@@ -167,6 +168,7 @@ pub fn typecheck_module_with_checked_kinds_and_module_names_and_warnings(
     }
     let inferred = inferred.into_iter().flatten().collect::<Vec<_>>();
     let values = checker.freeze_value_interfaces(&module, &inferred);
+    let instances = checker.freeze_instance_interfaces(&module);
     let mut types = TypeInterner::default();
     let mut generics = checker.state.generic_variables.clone();
     let external_types = module
@@ -317,6 +319,7 @@ pub fn typecheck_module_with_checked_kinds_and_module_names_and_warnings(
         Ok(()) => Ok(TypeCheckOutput {
             module: typed,
             values,
+            instances,
             warnings: checker.state.warnings,
         }),
         Err(errors) => Err(errors

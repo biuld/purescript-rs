@@ -99,6 +99,7 @@ pub fn check_program_types_lenient(sources: &[(&str, &str)]) -> Result<(), Vec<P
         .collect::<HashMap<_, _>>();
 
     let mut value_interfaces = HashMap::new();
+    let mut instance_interfaces = HashMap::new();
     let mut checked = HashSet::new();
     let mut slots = module_table(&resolved, None, |module| Some(module.clone()));
     for source in typecheck_order(&dependencies) {
@@ -129,6 +130,16 @@ pub fn check_program_types_lenient(sources: &[(&str, &str)]) -> Result<(), Vec<P
             &instance_sets,
             &exported_instances,
         );
+        let checked_instances = imported_instances
+            .iter()
+            .filter_map(|instance| {
+                instance_interfaces.get(&instance.symbol).map(
+                    |signature: &psrs_typecheck::CheckedInstanceSignature| {
+                        (instance.symbol, signature.clone())
+                    },
+                )
+            })
+            .collect::<HashMap<_, _>>();
         let check =
             psrs_typecheck::typecheck_module_with_checked_kinds_and_module_names_and_warnings(
                 module,
@@ -142,10 +153,12 @@ pub fn check_program_types_lenient(sources: &[(&str, &str)]) -> Result<(), Vec<P
                     module_names: &module_names,
                     checked_kinds: &checked_kinds,
                     checked_values: &checked_values,
+                    checked_instances: &checked_instances,
                 },
             );
         if let Ok(output) = &check {
             value_interfaces.extend(output.values.clone());
+            instance_interfaces.extend(output.instances.clone());
             checked.insert(source);
         }
         if let Err(module_errors) = check {

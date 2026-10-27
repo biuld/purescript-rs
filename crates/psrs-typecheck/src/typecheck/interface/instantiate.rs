@@ -9,14 +9,22 @@ impl Checker {
         signature: &CheckedValueSignature,
         span: TextRange,
     ) -> Option<InferredExpr> {
-        let kinds = self.state.kinds.instantiate_closed_kinds(&signature.kinds);
-        let ty = self.open_interface_type(&signature.ty, &kinds, &mut HashMap::new(), span)?;
+        let ty = self.open_type_scheme(&signature.scheme, span)?;
         let base = InferredExpr {
             kind: InferredExprKind::Global(symbol),
             ty: ty.clone(),
             span,
         };
         Some(self.synthesize_expression_use(base, &Scheme::monomorphic(ty), span))
+    }
+
+    pub(super) fn open_type_scheme(
+        &mut self,
+        scheme: &ClosedTypeScheme,
+        span: TextRange,
+    ) -> Option<InferType> {
+        let kinds = self.state.kinds.instantiate_closed_kinds(&scheme.kinds);
+        self.open_interface_type(&scheme.ty, &kinds, &mut HashMap::new(), span)
     }
 
     fn open_interface_type(
@@ -42,7 +50,7 @@ impl Checker {
                 None => {
                     return self.invalid_interface(
                         span,
-                        "checked value interface has an unbound type variable",
+                        "checked type interface has an unbound type variable",
                     );
                 }
             },
@@ -58,7 +66,7 @@ impl Checker {
                 for binder in binders {
                     let Some(kind) = kinds.get(binder.kind) else {
                         return self
-                            .invalid_interface(span, "checked value interface has no binder kind");
+                            .invalid_interface(span, "checked type interface has no binder kind");
                     };
                     let variable = self.fresh();
                     let InferType::Variable(id) = variable else {
@@ -108,7 +116,7 @@ impl Checker {
         })
     }
 
-    fn invalid_interface<T>(&mut self, span: TextRange, message: &str) -> Option<T> {
+    pub(super) fn invalid_interface<T>(&mut self, span: TextRange, message: &str) -> Option<T> {
         self.state.errors.push(TypeCheckError::new(
             TypeCheckErrorKind::InvalidHir,
             span,

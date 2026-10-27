@@ -232,7 +232,7 @@ fn is_applied_variable(ty: &hir::Type) -> bool {
     )
 }
 
-fn flatten_spine(ty: &InferType) -> (&InferType, Vec<InferType>) {
+pub(in crate::typecheck) fn flatten_spine(ty: &InferType) -> (&InferType, Vec<InferType>) {
     let mut head = ty;
     let mut arguments = Vec::new();
     while let InferType::Application(function, argument) = head {

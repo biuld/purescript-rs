@@ -300,7 +300,7 @@ For `class C a where method :: a -> a`, the declaration `f x = method x` has one
 
 ## Boundaries and interfaces
 
-A successfully checked module publishes immutable value interfaces before
+A successfully checked module publishes immutable value and instance interfaces before
 constraint erasure. Each interface closes its type variables over explicit
 lexical binders, retaining their visibility and checked kinds, structural
 quantifiers, class constraints in dictionary argument order, nominal declaration
@@ -310,6 +310,14 @@ substitution, inference unknown or mutable cell crosses the module boundary.
 Only the producer constructs these interfaces, and only after its required
 kind, type, evidence and checked-IR validations succeed.
 
+An instance interface closes the producer's solved class head and context in
+one binder scope. It preserves context-only variables, their checked kinds,
+class identities and type-level literals. Importers open that scope freshly
+and the common instance solver instantiates its variables for each selection.
+They must not reconstruct a derived representation from a source wildcard or
+an erased dictionary. Class-imposed kinds are recorded by the common kind
+owner even when an empty dictionary has no fields that mention its parameters.
+
 The program driver threads successful interfaces in dependency order and
 selects imported values by the resolver's export/import identities. Inferred,
 written, qualified, transitive and re-exported values use the same consumer
@@ -318,6 +326,13 @@ lenient compilation retains its diagnostic and skips dependent checking rather
 than certifying unavailable metadata. Handwritten signatures can be assumptions
 inside a checked dependency group, but are not substitutes for a failed
 producer's result. Cycle handling must state which assumptions are trusted.
+
+Instance selection follows the same successful-producer rule in strict and
+lenient compilation, preserving the resolver's instance visibility and the
+driver's checked support closure. A missing checked wildcard instance is an
+invalid input. The low-level compatibility API may accept concrete source
+instance heads under an explicit already-checked trust assumption; it cannot
+recover a producer's solved wildcard through that path.
 
 The interface is a P5 semantic artifact, separate from HIR and from
 constraint-erased THIR. Reconstructing an inferred scheme from dictionary arrows,

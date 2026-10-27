@@ -14,6 +14,7 @@ mod environment;
 mod evidence;
 pub(in crate::typecheck) use evidence::record_field_type;
 mod fundeps;
+pub(in crate::typecheck) use deriving::flatten_spine as flatten_instance_type;
 mod instance;
 mod locals;
 mod matching;

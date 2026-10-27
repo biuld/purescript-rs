@@ -115,6 +115,7 @@ fn publication_excludes_private_values_and_records_available_source_ranges() {
             module_names: &module_names,
             checked_kinds: &kinds,
             checked_values: &std::collections::HashMap::new(),
+            checked_instances: &std::collections::HashMap::new(),
         },
     )
     .unwrap();

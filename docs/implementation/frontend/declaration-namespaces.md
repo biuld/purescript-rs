@@ -81,3 +81,7 @@ representation while the consumer re-elaborates the source wildcard as an
 unknown. A subsequent closed-instance interface prototype addresses that
 boundary and passes the focused executions; its broader acceptance is separate
 and unverified by this measurement. Core verification remains strict.
+
+The subsequent [checked-instance interface acceptance](checked-instance-interfaces.md)
+separately recovers `CyclicInstances` and `GenericsRep` in a complete 320/340
+measurement on 2026-10-26. It leaves this namespace measurement unchanged.

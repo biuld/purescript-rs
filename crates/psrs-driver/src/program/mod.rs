@@ -240,6 +240,7 @@ fn typecheck_resolved_program_with_warnings(
     let mut slots = modules.into_iter().map(Some).collect::<Vec<_>>();
     let mut typed = (0..slots.len()).map(|_| None).collect::<Vec<_>>();
     let mut value_interfaces = HashMap::new();
+    let mut instance_interfaces = HashMap::new();
     let mut checked_modules = HashSet::new();
     for index in order {
         let Some(module) = slots[index].take() else {
@@ -270,6 +271,16 @@ fn typecheck_resolved_program_with_warnings(
             &instance_sets,
             &exported_instances,
         );
+        let checked_instances = imported_instances
+            .iter()
+            .filter_map(|instance| {
+                instance_interfaces.get(&instance.symbol).map(
+                    |signature: &psrs_typecheck::CheckedInstanceSignature| {
+                        (instance.symbol, signature.clone())
+                    },
+                )
+            })
+            .collect::<HashMap<_, _>>();
         let check =
             psrs_typecheck::typecheck_module_with_checked_kinds_and_module_names_and_warnings(
                 module,
@@ -283,11 +294,13 @@ fn typecheck_resolved_program_with_warnings(
                     module_names: &module_names,
                     checked_kinds: &checked_kinds,
                     checked_values: &checked_values,
+                    checked_instances: &checked_instances,
                 },
             );
         match check {
             Ok(output) => {
                 value_interfaces.extend(output.values);
+                instance_interfaces.extend(output.instances);
                 checked_modules.insert(index);
                 typed[index] = Some(output.module);
                 warnings.extend(output.warnings.into_iter().map(|warning| ProgramWarning {

@@ -35,6 +35,7 @@ pub(super) struct SemanticEnv {
     /// exporting declaration's symbol.
     pub(super) imported: HashMap<SymbolId, hir::Type>,
     pub(super) checked_values: HashMap<SymbolId, CheckedValueSignature>,
+    pub(super) checked_instances: HashMap<SymbolId, CheckedInstanceSignature>,
     pub(super) type_names: HashMap<hir::TypeId, String>,
     pub(super) type_modules: HashMap<hir::TypeId, String>,
     pub(super) type_declarations: HashMap<hir::TypeId, hir::TypeDeclaration>,

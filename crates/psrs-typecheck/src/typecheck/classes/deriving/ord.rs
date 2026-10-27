@@ -96,35 +96,7 @@ impl Checker {
                 "Ord deriving requires one type argument",
             );
         };
-        let instance_type = self.resolve_type(instance_type.clone());
-        let (head, arguments) = flatten_spine(&instance_type);
-        let InferType::Constructor(TypeConstructor::User(type_id)) = head else {
-            return self.deriving_error(
-                TypeCheckErrorKind::ExpectedTypeConstructor,
-                span,
-                "Ord deriving requires a local data or newtype constructor",
-            );
-        };
-        let Some(declaration) = self.env.type_declarations.get(type_id).cloned() else {
-            return self.deriving_error(
-                TypeCheckErrorKind::CannotFindDerivingType,
-                span,
-                "cannot find the data declaration to derive Ord",
-            );
-        };
-        if type_id.module != self.env.module_id
-            || !matches!(
-                declaration.kind,
-                hir::TypeDeclarationKind::Data | hir::TypeDeclarationKind::Newtype
-            )
-            || declaration.parameters.len() != arguments.len()
-        {
-            return self.deriving_error(
-                TypeCheckErrorKind::ExpectedTypeConstructor,
-                span,
-                "Ord deriving requires a locally declared, fully applied data type",
-            );
-        }
+        let (declaration, _) = self.fully_applied_local_data(instance_type, "Ord", span)?;
         let Some(ordering) = self.env.deriving.ordering() else {
             return self.deriving_error(
                 TypeCheckErrorKind::CannotFindDerivingType,

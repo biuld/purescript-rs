@@ -1,6 +1,49 @@
 use super::super::super::*;
+use super::flatten_spine;
 
 impl Checker {
+    /// The common head contract for fully applied structural derivations.
+    /// Data and newtype declarations expose the same constructor/field model.
+    pub(super) fn fully_applied_local_data(
+        &mut self,
+        instance_type: &InferType,
+        class_name: &str,
+        span: TextRange,
+    ) -> Option<(hir::TypeDeclaration, Vec<InferType>)> {
+        let instance_type = self.resolve_type(instance_type.clone());
+        let (head, arguments) = flatten_spine(&instance_type);
+        let InferType::Constructor(TypeConstructor::User(type_id)) = head else {
+            return self.deriving_error(
+                TypeCheckErrorKind::ExpectedTypeConstructor,
+                span,
+                &format!("{class_name} deriving requires a local data or newtype constructor"),
+            );
+        };
+        let Some(declaration) = self.env.type_declarations.get(type_id).cloned() else {
+            return self.deriving_error(
+                TypeCheckErrorKind::CannotFindDerivingType,
+                span,
+                &format!("cannot find the data declaration to derive {class_name}"),
+            );
+        };
+        if type_id.module != self.env.module_id
+            || !matches!(
+                declaration.kind,
+                hir::TypeDeclarationKind::Data | hir::TypeDeclarationKind::Newtype
+            )
+            || declaration.parameters.len() != arguments.len()
+        {
+            return self.deriving_error(
+                TypeCheckErrorKind::ExpectedTypeConstructor,
+                span,
+                &format!(
+                    "{class_name} deriving requires a locally declared, fully applied data type"
+                ),
+            );
+        }
+        Some((declaration, arguments))
+    }
+
     pub(super) fn normalize_deriving_type(&self, ty: &hir::Type) -> hir::Type {
         normalize_type(ty, &self.env.synonyms, &mut HashSet::new())
     }

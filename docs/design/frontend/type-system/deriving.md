@@ -152,6 +152,10 @@ traverse every parameter), or applied to all but the final one for
 `Bifunctor`/`Profunctor` (two parameters). The check is on the flattened spine
 of the resolved type, not on its printed form.
 
+`Generic` likewise requires a fully applied locally declared data or newtype
+constructor. It shares this head-shape check with `Eq` and `Ord`; representation
+inference and generated methods consume the same checked declaration.
+
 Before any field is inspected, the field types are synonym-expanded through the
 shared normalizer, so a synonym that expands to `f a` is treated as an applied
 variable exactly as `purs` treats it. Eq and Ord must expand fields too; a rule
@@ -230,6 +234,11 @@ resolved by the rule and the instance is recorded with a concrete final
 argument, so instance-head validation and the solver never see a derivable
 wildcard. Instance recording must not special-case a class identity to tolerate
 one.
+
+The successful producer publishes the solved head and context through the
+closed instance interface described in [type inference](type-inference.md).
+Importers consume that fact; they do not repeat deriving or interpret the
+original wildcard as a fresh representation argument.
 
 ### Diagnostics
 

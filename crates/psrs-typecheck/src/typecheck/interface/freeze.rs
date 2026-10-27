@@ -85,6 +85,18 @@ impl Checker {
         span: TextRange,
         name_span: Option<TextRange>,
     ) -> Result<CheckedValueSignature, TypeCheckError> {
+        Ok(CheckedValueSignature {
+            source_span: span,
+            name_span,
+            scheme: self.freeze_type_scheme(ty, span)?,
+        })
+    }
+
+    pub(super) fn freeze_type_scheme(
+        &mut self,
+        ty: InferType,
+        span: TextRange,
+    ) -> Result<ClosedTypeScheme, TypeCheckError> {
         let mut freezer = Freezer {
             checker: self,
             next: 0,
@@ -94,12 +106,7 @@ impl Checker {
         };
         let ty = freezer.ty(ty)?;
         let kinds = freezer.checker.state.kinds.close_kinds(&freezer.kinds);
-        Ok(CheckedValueSignature {
-            source_span: span,
-            name_span,
-            kinds,
-            ty,
-        })
+        Ok(ClosedTypeScheme { kinds, ty })
     }
 }
 
@@ -124,7 +131,7 @@ impl Freezer<'_> {
         Ok(match self.checker.resolve_type(ty) {
             InferType::Variable(id) => {
                 ClosedType::Variable(*self.bound.get(&id).ok_or_else(|| {
-                    self.invalid("checked value interface contains an unbound inference variable")
+                    self.invalid("checked type interface contains an unbound inference variable")
                 })?)
             }
             InferType::Constructor(head) => ClosedType::Constructor(head),
@@ -140,7 +147,7 @@ impl Freezer<'_> {
                 let mut binders = Vec::with_capacity(variables.len());
                 for (index, variable) in variables.iter().enumerate() {
                     let kind = self.checker.recorded_kind(*variable).ok_or_else(|| {
-                        self.invalid("checked value interface lacks a quantified variable kind")
+                        self.invalid("checked type interface lacks a quantified variable kind")
                     })?;
                     let id = self.next;
                     self.next += 1;

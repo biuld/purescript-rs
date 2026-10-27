@@ -1,9 +1,10 @@
-//! Closed, immutable value interfaces published only by successful P5 producers.
+//! Closed value and instance interfaces published only by successful P5 producers.
 
 use super::*;
 use psrs_kind::ClosedKinds;
 
 mod freeze;
+mod instances;
 mod instantiate;
 
 /// A checked value's source-level semantic type, before dictionary erasure.
@@ -13,6 +14,19 @@ mod instantiate;
 pub struct CheckedValueSignature {
     source_span: TextRange,
     name_span: Option<TextRange>,
+    scheme: ClosedTypeScheme,
+}
+
+/// A successful producer's closed instance head and context, before dictionary
+/// erasure. Importers consume this result rather than elaborating wildcards.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckedInstanceSignature {
+    source_span: TextRange,
+    scheme: ClosedTypeScheme,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ClosedTypeScheme {
     kinds: ClosedKinds,
     ty: ClosedType,
 }

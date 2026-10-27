@@ -173,11 +173,19 @@ impl Checker {
         span: TextRange,
     ) {
         for constraint in constraints {
-            for argument in &constraint.arguments {
-                let _ = self.kind_of_type(argument, constraint.span);
-            }
+            self.note_constraint_kinds(constraint);
         }
         let _ = self.kind_of_type(body, span);
+    }
+
+    /// Retain the parameter kinds imposed by the checked class scheme, even
+    /// when no runtime dictionary member mentions those parameters.
+    pub(in crate::typecheck) fn note_constraint_kinds(&mut self, constraint: &ClassConstraint) {
+        let predicate = constraint.arguments.iter().cloned().fold(
+            InferType::Constructor(TypeConstructor::User(constraint.class_id)),
+            |head, argument| InferType::Application(Box::new(head), Box::new(argument)),
+        );
+        let _ = self.kind_of_type(&predicate, constraint.span);
     }
 
     /// The kind of a resolved inference type, read through the one kind
@@ -216,7 +224,11 @@ impl Checker {
             // A `forall` or a constraint denotes the kind of its body: the
             // binder introduces a variable the body names, and the constraint is
             // discharged into a dictionary arrow before the body is reached.
-            InferType::ForAll { body, .. } | InferType::Constrained { body, .. } => {
+            InferType::ForAll { body, .. } => self.kind_of_type(&body, span)?,
+            InferType::Constrained { constraints, body } => {
+                for constraint in &constraints {
+                    self.note_constraint_kinds(constraint);
+                }
                 self.kind_of_type(&body, span)?
             }
             // The empty row is polymorphic in its element kind. The enclosing

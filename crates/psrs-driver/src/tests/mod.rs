@@ -20,6 +20,7 @@ mod effect_exception;
 mod exceptions_as_effects;
 mod foldable;
 mod functor;
+mod generic_newtypes;
 mod guard_coverage;
 mod intrinsic_contracts;
 mod let_constraints;

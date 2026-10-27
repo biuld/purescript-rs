@@ -22,7 +22,7 @@ use std::collections::{HashMap, HashSet};
 
 mod checked_exports;
 mod interface;
-pub use interface::CheckedValueSignature;
+pub use interface::{CheckedInstanceSignature, CheckedValueSignature};
 mod error;
 pub use error::{TypeCheckError, TypeCheckErrorKind, TypeCheckWarning};
 
@@ -34,6 +34,8 @@ pub struct TypeCheckOutput {
     pub warnings: Vec<TypeCheckWarning>,
     /// Closed public value types, published only with successful THIR verification.
     pub values: HashMap<SymbolId, CheckedValueSignature>,
+    /// Solved public instance heads and contexts from this successful producer.
+    pub instances: HashMap<SymbolId, CheckedInstanceSignature>,
 }
 
 /// Program-wide semantic inputs needed when checking a module.
@@ -50,6 +52,8 @@ pub struct TypecheckContext<'a> {
     /// Successful producer interfaces selected by resolved import identities.
     /// The caller owns module validation and the association with each symbol.
     pub checked_values: &'a HashMap<SymbolId, CheckedValueSignature>,
+    /// Successful producer instance facts, selected by visible instance symbol.
+    pub checked_instances: &'a HashMap<SymbolId, CheckedInstanceSignature>,
 }
 
 mod entry;

@@ -248,6 +248,14 @@ For `class Pretty a where pretty :: a -> String` and `class Pretty a => Show a`,
 
 ## Boundaries and interfaces
 
+Exported instances carry the producer's closed, checked head and context,
+including shared lexical binders and kinds, through the semantic interface
+owned by [type inference](type-inference.md#boundaries-and-interfaces).
+The resolver owns visibility; the driver supplies interfaces only from
+successful producers. The class environment opens that evidence without
+re-elaborating the source head. Instance matching and context search continue
+through their common per-use instantiation path.
+
 P5 consumes resolved class and instance declarations plus the checked kind-and-role environment. It emits THIR dictionary evidence or a `Coercible` proof boundary. [Core lowering](../semantics/core-lowering.md) makes dictionary evidence operational and preserves coercion source/target types; the backend receives only verified values and proof-authorized conversions. [Polymorphism and erasure](../../backend/fp/polymorphism-and-erasure.md) owns the concrete adaptation plan.
 
 Evidence verification in the checked IR has a stated boundary, following [type inference](type-inference.md). THIR checks that a `Given` names a dictionary parameter in scope, that a `Superclass` node's field exists in its parent's dictionary record with the evidence's own type, that an `Instance` node's constructor type supplies exactly the context dictionaries it claims, and that a `Coercible` node proves the compiler's class with the empty dictionary type at the boundary its expression records. Three guarantees are trusted from P5: that the selected instance was coherent under the chain and fundep rules, that the class identity a deriving rule selected is the one the declaration owner gives it, and that a `Coercible` proof follows from roles and newtype visibility. Those depend on the solver's search and the checked environment, which THIR does not carry; a guarantee that must be verified rather than trusted needs the corresponding metadata retained in the IR.
