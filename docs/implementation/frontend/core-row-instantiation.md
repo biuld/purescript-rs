@@ -57,3 +57,74 @@ PSRS_REQUIRE_WASMTIME=1 cargo test -p psrs-driver --lib declaration_calls::
 The preceding WIT payload fix is checked separately with the 146 WASI driver
 tests. Formatting, source layout, and workspace clippy are integration checks;
 the full workspace test suite was omitted by the user's explicit instruction.
+
+## Direct residual evidence and scoped exits (2026-10-27)
+
+This #184 slice removes an arena-wide representation lookup from Core's
+authoritative checked type relation. The integrated baseline is the audited
+320/340 checked-instance board. No replacement scoreboard is claimed yet.
+
+### Baseline and owner
+
+The independent #183 Eq/Ord record candidate exposes a later P7 blocker in
+official `DerivingTraversable.purs`. The complete-support runtime path exceeds
+its unchanged 110-second outer bound, although ordinary imports-mode diagnosis
+compiles in 28.091 seconds. Temporary probes observe 4182 linked declarations
+and 1229072 type nodes. Scope verification completes in 0.510 seconds; expression
+verification reaches `main` after the preceding declarations in 6.864 seconds.
+Individual `eqRec`, `eqRowCons` and `eqRowNil` scheme checks take 90–155 ms
+despite only 29–100 checked relation steps.
+
+`verify/types/matching/rows.rs::assign_row` searches every type node for an
+existing row matching a solved residual. The optional lookup reconstructs rows
+through `row_fields`, including unrelated types. The existing `RowInstantiation`
+already represents the complete residual without an arena node. P7 checking
+owns that evidence; CC consumers use its fields and tail through the checked
+instantiation API.
+
+### Implementation contract
+
+Row solving records the residual directly, after the existing occurs check,
+repeated-variable consistency check and tail classification. It preserves field
+type identities, stable duplicate-label occurrence order and the complete tail.
+No type relation, support visibility rule or runtime/compiler bound is relaxed.
+
+Removing the lookup makes row residuals common where an ordinary replacement
+previously happened to be available. A focused regression first reproduces an
+incomplete quantifier exit: ordinary replacements were released but residuals
+remained. Both subsumption and invariant instantiation now use one exit operation
+that clears every temporary binder's flexible flag, replacement and residual.
+
+### Evidence
+
+- `shared_quantified_row_fields_have_independent_instantiations` checks two
+  uses of a shared `forall` row type at different concrete rows and verifies that
+  no residual evidence escapes. It passes on the old representation lookup,
+  fails when only that lookup is removed, and passes with the complete exit.
+- `row_evidence_agrees_with_or_without_an_existing_residual_node` checks that
+  arena availability does not change the retained row evidence.
+- Existing Core tests cover absent residual nodes, nominal row arguments,
+  repeated-variable disagreement, rigid tails, occurs checks, nested rows and
+  duplicate-label occurrence order.
+
+### Validated Core-only checkout
+
+Required-runtime workspace validation exits zero: 79 targets, 2430 passed,
+zero failed and seven ignored. Formatting and Clippy with warnings denied pass.
+Logs are `/tmp/psrs-row-residual-workspace.log` and
+`/tmp/psrs-row-residual-clippy.log`; the parsed validation summary is
+`/tmp/psrs-row-residual-workspace-validation.json`.
+
+An independent #183 source overlay with this Core fix executes both official
+programs under the unchanged 110-second outer, ten-second guest and
+524288-byte engine-stack limits. `DerivingTraversable` exits zero with observed
+first output `Done` in 31.28 seconds; `DerivingFunctor` does likewise in
+26.90 seconds. These are focused observations, not general timing guarantees.
+Logs are `/tmp/psrs-row-residual-traversable.log` and
+`/tmp/psrs-row-residual-functor.log`. The frozen consumer executable's SHA-256 is
+`06fe3fdd1413996687850178c7feadcf279cf2d5c54dd0bb3c4cd02dd7ed985b`.
+
+The #183 code remains outside this Core-only checkout. A replacement full-board
+measurement belongs to the combined integrated candidate; the formal board
+stays 320/340 until that run completes and its inputs are audited. Official
+library sources and the package lock are unchanged.

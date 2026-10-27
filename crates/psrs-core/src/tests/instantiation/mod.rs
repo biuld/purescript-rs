@@ -4,6 +4,7 @@
 use super::*;
 
 mod polymorphic;
+mod row_scope;
 use psrs_hir::{ModuleId, TypeId as HirTypeId, TypeVariableId};
 use std::collections::HashMap;
 

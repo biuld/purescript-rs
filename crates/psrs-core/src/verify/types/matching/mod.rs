@@ -279,10 +279,7 @@ impl TypeMatcher<'_> {
                 .filter(|variable| self.flexible.insert(*variable))
                 .collect::<Vec<_>>();
             let result = self.relate(*actual_body, expected, Variance::Subsumption, true);
-            for variable in added {
-                self.flexible.remove(&variable);
-                self.replacements.remove(&variable);
-            }
+            self.finish_instantiation_scope(added);
             self.active
                 .remove(&(Variance::Subsumption, actual, expected));
             return result;
@@ -373,6 +370,16 @@ impl TypeMatcher<'_> {
         self.active
             .remove(&(Variance::Subsumption, actual, expected));
         result
+    }
+
+    /// Discharge every part of a temporary quantifier scope together. Row
+    /// residuals are substitutions just like replacements with an arena id.
+    fn finish_instantiation_scope(&mut self, variables: Vec<psrs_hir::TypeVariableId>) {
+        for variable in variables {
+            self.flexible.remove(&variable);
+            self.replacements.remove(&variable);
+            self.row_forms.remove(&variable);
+        }
     }
 
     fn alpha_variables_match(

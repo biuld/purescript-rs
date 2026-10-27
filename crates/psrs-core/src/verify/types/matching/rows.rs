@@ -163,9 +163,8 @@ impl TypeMatcher<'_> {
         {
             return true;
         }
-        if let Some(existing) = self.lookup_row(&fields, tail) {
-            return self.bind_flexible(variable, existing);
-        }
+        // The checked residual is complete evidence in its own right. Finding
+        // an equivalent node elsewhere in the arena adds no semantic fact.
         self.row_forms.insert(variable, RowForm { fields, tail });
         true
     }
@@ -186,20 +185,6 @@ impl TypeMatcher<'_> {
             collect_free_variables(tail, &self.module.types, &mut bound, &mut active, &mut free);
         }
         free.contains(&variable)
-    }
-
-    fn lookup_row(&self, fields: &[(String, TypeId)], tail: Option<TypeId>) -> Option<TypeId> {
-        for (index, _) in self.module.types.iter().enumerate() {
-            let id = TypeId(index as u32);
-            let Some((candidate, candidate_tail)) = crate::row_fields(&self.module.types, id)
-            else {
-                continue;
-            };
-            if candidate_tail == tail && same_labels(&candidate, fields) {
-                return Some(id);
-            }
-        }
-        None
     }
 
     fn forms_agree(
@@ -284,16 +269,4 @@ impl TypeMatcher<'_> {
             Some(TailKind::Rigid(*variable))
         }
     }
-}
-
-fn same_labels(left: &[(String, TypeId)], right: &[(String, TypeId)]) -> bool {
-    let mut left = left.to_vec();
-    let mut right = right.to_vec();
-    left.sort_by(|left, right| left.0.cmp(&right.0));
-    right.sort_by(|left, right| left.0.cmp(&right.0));
-    left.len() == right.len()
-        && left
-            .iter()
-            .zip(&right)
-            .all(|(left, right)| left.0 == right.0 && left.1 == right.1)
 }
