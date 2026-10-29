@@ -8,7 +8,9 @@ use super::{
 
 pub use compilation::compile_program_sources;
 pub use lenient::{
-    check_program_kinds_lenient, check_program_lenient, check_program_types_lenient,
+    check_program_kinds_lenient, check_program_kinds_lenient_with_warnings, check_program_lenient,
+    check_program_lenient_with_warnings, check_program_types_lenient,
+    check_program_types_lenient_with_warnings,
 };
 #[cfg(test)]
 pub(crate) use library::compile_program_sources_with_prelude_target;
@@ -83,6 +85,12 @@ pub(super) use lowering::lower_program_to_core_and_warnings;
 pub fn resolve_program_sources(
     sources: &[(&str, &str)],
 ) -> Result<Vec<psrs_hir::Module>, Vec<ProgramDiagnostic>> {
+    resolve_program_sources_with_warnings(sources).map(|(modules, _warnings)| modules)
+}
+
+pub fn resolve_program_sources_with_warnings(
+    sources: &[(&str, &str)],
+) -> Result<(Vec<psrs_hir::Module>, Vec<ProgramWarning>), Vec<ProgramDiagnostic>> {
     let mut modules = Vec::with_capacity(sources.len());
     let mut errors = Vec::new();
     for (index, (name, text)) in sources.iter().enumerate() {
@@ -101,8 +109,11 @@ pub fn resolve_program_sources(
     if !errors.is_empty() {
         return Err(errors);
     }
-    match psrs_resolve::resolve_program(modules) {
-        Ok(resolved) => Ok(resolved),
+    match psrs_resolve::resolve_program_with_warnings(
+        modules,
+        psrs_resolve::ResolveOptions::default(),
+    ) {
+        Ok((resolved, warnings)) => Ok((resolved, resolution_warnings(warnings))),
         Err(program_errors) => Err(program_errors
             .into_iter()
             .map(|error| ProgramDiagnostic {
@@ -118,6 +129,21 @@ pub fn resolve_program_sources(
     }
 }
 
+fn resolution_warnings(warnings: Vec<psrs_resolve::ProgramWarning>) -> Vec<ProgramWarning> {
+    warnings
+        .into_iter()
+        .map(|warning| ProgramWarning {
+            source: DiagnosticOrigin::Source(warning.module),
+            diagnostic: coded_diagnostic(
+                "P3 resolve",
+                warning.warning.span,
+                Some(warning.warning.error_code()),
+                warning.warning.message(),
+            ),
+        })
+        .collect()
+}
+
 pub(crate) fn check_program_with_trusted_prefix_and_warnings(
     sources: &[(&str, &str)],
     trusted_prefix: usize,
@@ -130,8 +156,10 @@ fn typecheck_program_sources_with_trusted_prefix_and_warnings(
     sources: &[(&str, &str)],
     trusted_prefix: usize,
 ) -> Result<(Vec<psrs_thir::Module>, Vec<ProgramWarning>), Vec<ProgramDiagnostic>> {
-    let modules = resolve_program_sources(sources)?;
-    typecheck_program_with_warnings(modules, trusted_prefix)
+    let (modules, mut warnings) = resolve_program_sources_with_warnings(sources)?;
+    let (typed, type_warnings) = typecheck_program_with_warnings(modules, trusted_prefix)?;
+    warnings.extend(type_warnings);
+    Ok((typed, warnings))
 }
 
 pub(super) fn typecheck_program_with_warnings(

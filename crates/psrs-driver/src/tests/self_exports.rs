@@ -44,7 +44,7 @@ fn self_exports_preserve_the_complete_implicit_local_interface() {
                         t.reference,
                         t.constructors.clone(),
                         t.opaque,
-                        t.is_class,
+                        t.namespace,
                     )
                 })
                 .collect();

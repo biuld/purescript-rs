@@ -1,4 +1,4 @@
-use psrs_hir::{BuiltinType, TypeReference};
+use psrs_hir::BuiltinType;
 
 pub(in crate::resolver) const PRIM_TYPES: [(&str, BuiltinType); 12] = [
     ("Array", BuiltinType::Array),
@@ -70,21 +70,6 @@ pub(in crate::resolver) fn builtin_type(name: &str) -> Option<BuiltinType> {
         "Function" | "->" => BuiltinType::Function,
         _ => return None,
     })
-}
-
-/// `Partial` lives in `Prim` and is in scope in every module, the same way
-/// `Int` is. Source does not import it.
-pub(in crate::resolver) fn implicit_prim_class(name: &str) -> Option<TypeReference> {
-    psrs_hir::primitive_type_declarations()
-        .into_iter()
-        .find(|(owner, declaration)| *owner == "Prim" && declaration.name == name)
-        .map(|(_, declaration)| TypeReference::Named(declaration.id))
-}
-
-pub(in crate::resolver) fn prim_type(name: &str) -> Option<BuiltinType> {
-    PRIM_TYPES
-        .iter()
-        .find_map(|(prim_name, builtin)| (*prim_name == name).then_some(*builtin))
 }
 
 #[cfg(test)]

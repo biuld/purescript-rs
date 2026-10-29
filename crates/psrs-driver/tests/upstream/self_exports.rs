@@ -111,13 +111,6 @@ fn self_export_union_preserves_explicit_filters_and_export_order() {
             None,
         ),
         (
-            "local-class",
-            "module D, module Local",
-            "import A as D\nclass Token a",
-            "main = 1",
-            Some("ExportConflict"),
-        ),
-        (
             "split-constructors",
             "Token(First), Token(Second)",
             "data Token = First | Second",

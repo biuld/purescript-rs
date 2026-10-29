@@ -1,12 +1,29 @@
 use super::names::PRIM_TYPES;
+use crate::scope::ScopedName;
+use psrs_hir::Namespace;
 use psrs_hir::{self as hir, Intrinsic, SymbolId, TypeId, TypeReference};
 use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ValueDefinition {
+    pub(super) symbol: SymbolId,
+    pub(super) namespace: Namespace,
+    pub(super) defined_in: hir::DefinitionOrigin,
+}
+
+/// Canonical type identity and defining origin exposed by an interface.
+/// Keeping these together prevents facades from adopting declaration ownership.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct TypeDefinition {
+    pub(super) reference: TypeReference,
+    pub(super) defined_in: hir::DefinitionOrigin,
+}
 
 /// The namespaces a resolved module exposes to its importers.
 #[derive(Clone)]
 pub(super) struct Interface {
-    pub(super) values: HashMap<String, SymbolId>,
-    pub(super) types: HashMap<String, TypeReference>,
+    pub(super) values: HashMap<String, ValueDefinition>,
+    pub(super) types: HashMap<ScopedName, TypeDefinition>,
     pub(super) value_fixities: HashMap<String, hir::Fixity>,
     pub(super) type_fixities: HashMap<String, hir::Fixity>,
     /// Exported data constructors per type name.
@@ -32,27 +49,53 @@ impl Interface {
             .filter(|entry| entry.implementation == hir::InterfaceImplementation::Compiler);
         if let Some(registered) = registered {
             for &(name, intrinsic) in registered.values {
-                interface.values.insert(name.into(), intrinsic.symbol());
+                interface.values.insert(
+                    name.into(),
+                    ValueDefinition {
+                        symbol: intrinsic.symbol(),
+                        namespace: Namespace::Value,
+                        defined_in: hir::DefinitionOrigin::CompilerModule(registered.module.into()),
+                    },
+                );
             }
-            for &(name, id) in registered.types {
-                interface
-                    .types
-                    .insert(name.into(), TypeReference::Named(id));
+            for entry in registered.types {
+                interface.types.insert(
+                    ScopedName::unqualified(entry.namespace, entry.name),
+                    TypeDefinition {
+                        reference: TypeReference::Named(entry.id),
+                        defined_in: hir::DefinitionOrigin::CompilerModule(entry.defined_in.into()),
+                    },
+                );
+                if entry.namespace == Namespace::Class {
+                    interface
+                        .class_members
+                        .insert(entry.name.into(), Vec::new());
+                }
             }
         }
+
         match name {
             "Prim" => {
                 for &(member, builtin) in &PRIM_TYPES {
-                    interface
-                        .types
-                        .insert(member.to_owned(), TypeReference::Builtin(builtin));
+                    interface.types.insert(
+                        ScopedName::unqualified(Namespace::Type, member),
+                        TypeDefinition {
+                            reference: TypeReference::Builtin(builtin),
+                            defined_in: hir::DefinitionOrigin::BuiltinType(builtin),
+                        },
+                    );
                 }
                 // `undefined` is the one value the official root `Prim` module
                 // exports. It has no runtime representation yet, so the stages
                 // that would have to choose one report it.
-                interface
-                    .values
-                    .insert("undefined".to_owned(), Intrinsic::Undefined.symbol());
+                interface.values.insert(
+                    "undefined".to_owned(),
+                    ValueDefinition {
+                        symbol: Intrinsic::Undefined.symbol(),
+                        namespace: Namespace::Value,
+                        defined_in: hir::DefinitionOrigin::CompilerModule("Prim".into()),
+                    },
+                );
             }
             _ if registered.is_none()
                 && name != "Prim.Coerce"
@@ -64,18 +107,17 @@ impl Interface {
             }
             _ => {}
         }
-        if name == "Prim.Coerce" {
-            interface.types.insert(
-                "Coercible".to_owned(),
-                TypeReference::Named(TypeId::COERCIBLE),
-            );
-        }
         for (owner, declaration) in hir::primitive_type_declarations() {
             if owner == name {
-                interface.types.insert(
-                    declaration.name.clone(),
-                    TypeReference::Named(declaration.id),
-                );
+                for &namespace in hir::primitive_export_namespaces(&declaration) {
+                    interface.types.insert(
+                        ScopedName::unqualified(namespace, declaration.name.clone()),
+                        TypeDefinition {
+                            reference: TypeReference::Named(declaration.id),
+                            defined_in: hir::DefinitionOrigin::CompilerModule(owner.into()),
+                        },
+                    );
+                }
                 if declaration.kind == hir::TypeDeclarationKind::Class {
                     interface
                         .class_members
@@ -97,11 +139,33 @@ impl Interface {
         match &module.exports {
             Some(exports) => {
                 for value in &exports.values {
-                    values.insert(value.name.clone(), value.symbol);
+                    values.insert(
+                        value.name.clone(),
+                        ValueDefinition {
+                            symbol: value.symbol,
+                            namespace: value.namespace,
+                            defined_in: value.defined_in.clone(),
+                        },
+                    );
                 }
                 for operator in &exports.operators {
-                    values.insert(operator.name.clone(), operator.symbol);
-                    if let Some(fixity) = find_fixity(module, &operator.name) {
+                    values.insert(
+                        operator.name.clone(),
+                        ValueDefinition {
+                            symbol: operator.symbol,
+                            namespace: Namespace::ValueOperator,
+                            defined_in: operator.defined_in.clone(),
+                        },
+                    );
+                    if let Some(fixity) = module
+                        .exported_fixity(
+                            hir::FixityNamespace::Value,
+                            &operator.name,
+                            hir::FixityTarget::Value(operator.symbol),
+                            &operator.defined_in,
+                        )
+                        .cloned()
+                    {
                         value_fixities.insert(operator.name.clone(), fixity);
                     }
                 }
@@ -111,7 +175,20 @@ impl Interface {
                     .map(|declaration| (declaration.id, declaration))
                     .collect::<HashMap<_, _>>();
                 for exported in &exports.types {
-                    types.insert(exported.name.clone(), exported.reference);
+                    types.insert(
+                        ScopedName::unqualified(
+                            if exported.is_class {
+                                Namespace::Class
+                            } else {
+                                Namespace::Type
+                            },
+                            exported.name.clone(),
+                        ),
+                        TypeDefinition {
+                            reference: exported.reference,
+                            defined_in: exported.defined_in.clone(),
+                        },
+                    );
                     if exported.is_class {
                         class_members.insert(exported.name.clone(), Vec::new());
                     }
@@ -134,7 +211,11 @@ impl Interface {
                             {
                                 values
                                     .entry(constructor.name.clone())
-                                    .or_insert(constructor.symbol);
+                                    .or_insert(ValueDefinition {
+                                        symbol: constructor.symbol,
+                                        namespace: Namespace::Constructor,
+                                        defined_in: hir::DefinitionOrigin::Source(module.id),
+                                    });
                                 members.push((constructor.name.clone(), constructor.symbol));
                             }
                         }
@@ -144,7 +225,11 @@ impl Interface {
                         let members: Vec<(String, SymbolId)> = declaration
                             .members
                             .iter()
-                            .filter(|member| values.values().any(|symbol| *symbol == member.symbol))
+                            .filter(|member| {
+                                values
+                                    .values()
+                                    .any(|definition| definition.symbol == member.symbol)
+                            })
                             .map(|member| (member.name.clone(), member.symbol))
                             .collect();
                         class_members.insert(exported.name.clone(), members);
@@ -167,20 +252,39 @@ impl Interface {
                         else {
                             continue;
                         };
-                        values.entry(value.name.clone()).or_insert(*symbol);
+                        values.entry(value.name.clone()).or_insert(ValueDefinition {
+                            symbol: *symbol,
+                            namespace: value.namespace,
+                            defined_in: value.defined_in.clone(),
+                        });
                         members.push((value.name.clone(), *symbol));
                     }
                     constructors.insert(exported.name.clone(), members);
                 }
                 for operator in &exports.type_operators {
-                    types.insert(operator.name.clone(), operator.reference);
-                    if let Some(fixity) = find_fixity(module, &operator.name) {
+                    types.insert(
+                        ScopedName::unqualified(Namespace::TypeOperator, operator.name.clone()),
+                        TypeDefinition {
+                            reference: operator.reference,
+                            defined_in: operator.defined_in.clone(),
+                        },
+                    );
+                    if let Some(fixity) = module
+                        .exported_fixity(
+                            hir::FixityNamespace::Type,
+                            &operator.name,
+                            hir::FixityTarget::Type(operator.reference),
+                            &operator.defined_in,
+                        )
+                        .cloned()
+                    {
                         type_fixities.insert(operator.name.clone(), fixity);
                     }
                 }
             }
             None => {
                 return Self::local(
+                    module.id,
                     &module.declarations,
                     &module.externals,
                     &module.types,
@@ -202,6 +306,7 @@ impl Interface {
     /// Builds the complete interface owned by local declarations, independently
     /// of the module's export list and of the identities targeted by aliases.
     pub(super) fn local(
+        module_id: hir::ModuleId,
         declarations: &[hir::Declaration],
         externals: &[hir::ExternalSymbol],
         local_types: &[hir::TypeDeclaration],
@@ -215,17 +320,41 @@ impl Interface {
         let mut class_members = HashMap::new();
         let mut opaque = HashSet::new();
         for declaration in declarations {
-            values.insert(declaration.name.clone(), declaration.symbol);
+            values.insert(
+                declaration.name.clone(),
+                ValueDefinition {
+                    symbol: declaration.symbol,
+                    namespace: Namespace::Value,
+                    defined_in: hir::DefinitionOrigin::Source(module_id),
+                },
+            );
         }
         for external in externals {
             if external.kind.requires_checked_signature() {
-                values.insert(external.name.clone(), external.symbol);
+                values.insert(
+                    external.name.clone(),
+                    ValueDefinition {
+                        symbol: external.symbol,
+                        namespace: Namespace::Value,
+                        defined_in: hir::DefinitionOrigin::Source(module_id),
+                    },
+                );
             }
         }
         for declaration in local_types {
             types.insert(
-                declaration.name.clone(),
-                TypeReference::Named(declaration.id),
+                ScopedName::unqualified(
+                    if declaration.kind == hir::TypeDeclarationKind::Class {
+                        Namespace::Class
+                    } else {
+                        Namespace::Type
+                    },
+                    declaration.name.clone(),
+                ),
+                TypeDefinition {
+                    reference: TypeReference::Named(declaration.id),
+                    defined_in: hir::DefinitionOrigin::Source(module_id),
+                },
             );
             if declaration.kind == hir::TypeDeclarationKind::Foreign {
                 opaque.insert(declaration.id);
@@ -234,14 +363,28 @@ impl Interface {
                 class_members.insert(declaration.name.clone(), Vec::new());
             }
             for constructor in &declaration.constructors {
-                values.insert(constructor.name.clone(), constructor.symbol);
+                values.insert(
+                    constructor.name.clone(),
+                    ValueDefinition {
+                        symbol: constructor.symbol,
+                        namespace: Namespace::Constructor,
+                        defined_in: hir::DefinitionOrigin::Source(module_id),
+                    },
+                );
                 constructors
                     .entry(declaration.name.clone())
                     .or_insert_with(Vec::new)
                     .push((constructor.name.clone(), constructor.symbol));
             }
             for member in &declaration.members {
-                values.insert(member.name.clone(), member.symbol);
+                values.insert(
+                    member.name.clone(),
+                    ValueDefinition {
+                        symbol: member.symbol,
+                        namespace: Namespace::Value,
+                        defined_in: hir::DefinitionOrigin::Source(module_id),
+                    },
+                );
                 class_members
                     .entry(declaration.name.clone())
                     .or_insert_with(Vec::new)
@@ -252,13 +395,29 @@ impl Interface {
             match fixity.namespace {
                 hir::FixityNamespace::Value => {
                     if let hir::FixityTarget::Value(symbol) = fixity.target {
-                        values.insert(fixity.operator.clone(), symbol);
+                        values.insert(
+                            fixity.operator.clone(),
+                            ValueDefinition {
+                                symbol,
+                                namespace: Namespace::ValueOperator,
+                                defined_in: fixity.defined_in.clone(),
+                            },
+                        );
                         value_fixities.insert(fixity.operator.clone(), fixity.clone());
                     }
                 }
                 hir::FixityNamespace::Type => {
                     if let hir::FixityTarget::Type(reference) = fixity.target {
-                        types.insert(fixity.operator.clone(), reference);
+                        types.insert(
+                            ScopedName::unqualified(
+                                Namespace::TypeOperator,
+                                fixity.operator.clone(),
+                            ),
+                            TypeDefinition {
+                                reference,
+                                defined_in: fixity.defined_in.clone(),
+                            },
+                        );
                         type_fixities.insert(fixity.operator.clone(), fixity.clone());
                     }
                 }
@@ -274,13 +433,4 @@ impl Interface {
             opaque,
         }
     }
-}
-
-fn find_fixity(module: &hir::Module, name: &str) -> Option<hir::Fixity> {
-    module
-        .fixities
-        .iter()
-        .chain(module.imports.iter().flat_map(|import| &import.fixities))
-        .find(|fixity| fixity.operator == name)
-        .cloned()
 }

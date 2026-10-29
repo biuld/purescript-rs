@@ -66,6 +66,27 @@ pub struct IntrinsicDescriptor {
     pub scheme: fn() -> Type,
 }
 
+impl IntrinsicDescriptor {
+    /// The retained symbolic bootstrap primitive has a declared fixity owned
+    /// here. Ordinary primitive identifiers use backtick syntax, not a guessed
+    /// operator table. Library aliases carry their own source declarations.
+    pub fn bootstrap_operator_fixity(self) -> Option<crate::Fixity> {
+        if self.intrinsic != Intrinsic::IntRem {
+            return None;
+        }
+        Some(crate::Fixity {
+            defined_in: crate::DefinitionOrigin::Intrinsic(self.intrinsic),
+            namespace: crate::FixityNamespace::Value,
+            operator: self.name.into(),
+            target_name: self.name.into(),
+            target: crate::FixityTarget::Value(self.intrinsic.symbol()),
+            associativity: crate::Associativity::Left,
+            precedence: 5,
+            span: TextRange::default(),
+        })
+    }
+}
+
 /// Builds [`descriptor`] from one line per intrinsic. The generated `match` is
 /// exhaustive, so a variant with no entry is a compile error.
 macro_rules! descriptors {

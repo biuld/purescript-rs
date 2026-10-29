@@ -48,7 +48,10 @@ fn a_constructor_and_another_type_keep_distinct_identities_in_both_orders() {
         let first = usize::from(reverse);
         let shared = 1 - first;
         assert_eq!(globals["Shared"], plans[first].constructors[0]);
-        assert_eq!(types["Shared"], plans[shared].id);
+        assert_eq!(
+            types[&ScopedName::unqualified(Namespace::Type, "Shared")],
+            plans[shared].id
+        );
         assert_eq!(plans[first].constructors[0].module, ModuleId(7));
         assert_eq!(plans[shared].id.module, ModuleId(7));
     }

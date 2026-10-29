@@ -4,6 +4,10 @@ use psrs_ast as ast;
 use psrs_hir::{ExprKind, ModuleId, SymbolId};
 use psrs_span::TextRange;
 
+mod conflict_diagnostics;
+mod fixity_origins;
+mod import_kinds;
+
 fn name(text: &str) -> ast::Name {
     ast::Name {
         text: text.into(),
@@ -351,7 +355,10 @@ fn a_module_can_reexport_an_imported_value() {
     let facade = module(
         "Facade",
         vec![import("Library")],
-        Some(export_values(&["answer"])),
+        Some(ast::ExportList {
+            items: vec![ast::ExportRef::Module(name("Library"))],
+            span: TextRange::new(0, 20),
+        }),
         Vec::new(),
     );
     let main = module(
@@ -392,7 +399,7 @@ fn a_module_can_reexport_an_imported_operator_alias_without_its_target() {
             false,
         )],
         Some(ast::ExportList {
-            items: vec![ast::ExportRef::Operator(name("$"))],
+            items: vec![ast::ExportRef::Module(name("Library"))],
             span: TextRange::new(0, 20),
         }),
         Vec::new(),

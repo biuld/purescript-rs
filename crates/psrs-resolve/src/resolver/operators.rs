@@ -3,41 +3,6 @@ use psrs_ast as ast;
 use psrs_hir::{
     self as hir, Associativity, ExprKind, LocalId, ModuleId, ResolvedOperator, SymbolId,
 };
-use std::collections::HashMap;
-
-pub(super) fn merge_fixities(
-    local: Vec<hir::Fixity>,
-    imports: &[hir::Import],
-) -> (HashMap<String, hir::Fixity>, HashMap<String, hir::Fixity>) {
-    let mut value_fixities = HashMap::new();
-    let mut type_fixities = HashMap::new();
-    for fixity in imports.iter().flat_map(|import| &import.fixities) {
-        let destination = match fixity.namespace {
-            hir::FixityNamespace::Value => &mut value_fixities,
-            hir::FixityNamespace::Type => &mut type_fixities,
-        };
-        destination.insert(fixity.operator.clone(), fixity.clone());
-    }
-    for fixity in local {
-        let destination = match fixity.namespace {
-            hir::FixityNamespace::Value => &mut value_fixities,
-            hir::FixityNamespace::Type => &mut type_fixities,
-        };
-        destination.insert(fixity.operator.clone(), fixity);
-    }
-    for import in imports {
-        let qualifier = import.alias.as_ref().unwrap_or(&import.module_name);
-        for fixity in &import.fixities {
-            let destination = match fixity.namespace {
-                hir::FixityNamespace::Value => &mut value_fixities,
-                hir::FixityNamespace::Type => &mut type_fixities,
-            };
-            destination.insert(format!("{qualifier}.{}", fixity.operator), fixity.clone());
-            destination.insert(format!("{qualifier}.({})", fixity.operator), fixity.clone());
-        }
-    }
-    (value_fixities, type_fixities)
-}
 
 impl Resolver {
     pub(super) fn resolve_operator_chain(
@@ -85,8 +50,31 @@ impl Resolver {
         name: &str,
         span: psrs_span::TextRange,
     ) -> Option<ResolvedOperator> {
-        let symbol = self.lookup_global(name, span)?;
-        Some(self.global_operator(name, symbol, span))
+        let key = super::names::value_scope_key(name);
+        if matches!(
+            self.module_scope.select(&key),
+            crate::scope::Selection::Missing
+        ) {
+            return self.bootstrap_operator(name, span);
+        }
+        let entry = self.select_scope(&key, span, super::ResolveErrorKind::UnknownName)?;
+        let symbol = match entry.member {
+            hir::ResolvedName::Value(symbol)
+            | hir::ResolvedName::Constructor(symbol)
+            | hir::ResolvedName::ValueOperator(symbol) => symbol,
+            _ => unreachable!("value scope selects value identities"),
+        };
+        let (associativity, precedence) = entry
+            .fixity
+            .map(|fixity| (fixity.associativity, fixity.precedence))
+            .unwrap_or((Associativity::Left, 10));
+        Some(ResolvedOperator {
+            symbol,
+            local: None,
+            operator_span: span,
+            associativity,
+            precedence,
+        })
     }
 
     /// A backticked identifier is the value itself, not a fixity declaration.
@@ -102,24 +90,60 @@ impl Resolver {
         self.resolve_operator(name, span)
     }
 
-    fn global_operator(
-        &self,
+    fn bootstrap_operator(
+        &mut self,
         name: &str,
-        symbol: SymbolId,
         span: psrs_span::TextRange,
-    ) -> ResolvedOperator {
-        let (associativity, precedence) = self
-            .fixities
-            .get(name)
-            .map(|fixity| (fixity.associativity, fixity.precedence))
-            .unwrap_or_else(|| default_fixity(name));
-        ResolvedOperator {
-            symbol,
+    ) -> Option<ResolvedOperator> {
+        let key = super::names::value_scope_key(name);
+        let external = if key.qualifier.is_none() {
+            self.external_globals
+                .get(name)
+                .and_then(|symbol| {
+                    self.externals
+                        .iter()
+                        .find(|external| external.symbol == *symbol && external.name == name)
+                })
+                .cloned()
+        } else {
+            None
+        };
+        let Some(external) = external else {
+            self.report(super::ResolveErrorKind::UnknownName, name.into(), span);
+            return None;
+        };
+        let (associativity, precedence) = if key.namespace == hir::Namespace::ValueOperator {
+            let fixity = match external.kind {
+                hir::ExternalKind::Intrinsic(intrinsic) => {
+                    intrinsic.descriptor().bootstrap_operator_fixity()
+                }
+                _ => None,
+            };
+            let Some(fixity) = fixity else {
+                self.report(super::ResolveErrorKind::UnknownName, name.into(), span);
+                return None;
+            };
+            if fixity.operator != name || fixity.target != hir::FixityTarget::Value(external.symbol)
+            {
+                self.errors.push(super::ResolveError::invalid_hir(
+                    span,
+                    "bootstrap operator metadata does not match its binding",
+                ));
+                return None;
+            }
+            (fixity.associativity, fixity.precedence)
+        } else {
+            // Every backticked identifier, including a predefined target
+            // external, has the syntax-defined precedence above symbolic aliases.
+            (Associativity::Left, 10)
+        };
+        Some(ResolvedOperator {
+            symbol: external.symbol,
             local: None,
             operator_span: span,
             associativity,
             precedence,
-        }
+        })
     }
 }
 
@@ -132,18 +156,4 @@ fn local_operator(local: LocalId, span: psrs_span::TextRange) -> ResolvedOperato
         associativity: Associativity::Left,
         precedence: 10,
     }
-}
-
-fn default_fixity(name: &str) -> (Associativity, u32) {
-    let precedence = match name {
-        ".." => 9,
-        "||" => 1,
-        "&&" => 2,
-        "==" | "/=" | "<" | ">" | "<=" | ">=" => 3,
-        "+" | "-" | "<>" => 4,
-        "*" | "/" | "%" => 5,
-        ":" => 6,
-        _ => 9,
-    };
-    (Associativity::Left, precedence)
 }

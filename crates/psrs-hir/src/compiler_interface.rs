@@ -1,7 +1,7 @@
 //! Canonical compiler/library interface bindings, owned at name resolution.
 //! This registry declares identities, not typechecker or runtime behavior.
 //! Source implementations keep their declarations and ordinary module TypeIds.
-use super::{CompilerClass, Intrinsic, TypeId};
+use super::{CompilerClass, Intrinsic, Namespace, TypeId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InterfaceImplementation {
@@ -13,8 +13,17 @@ pub struct CompilerInterface {
     pub module: &'static str,
     pub implementation: InterfaceImplementation,
     pub values: &'static [(&'static str, Intrinsic)],
-    pub types: &'static [(&'static str, TypeId)],
+    pub types: &'static [CompilerType],
     pub classes: &'static [(&'static str, CompilerClass)],
+}
+
+/// A named export's namespace and original declaration owner are interface
+/// facts. A compiler-provided facade can expose a class declared elsewhere.
+pub struct CompilerType {
+    pub name: &'static str,
+    pub namespace: Namespace,
+    pub id: TypeId,
+    pub defined_in: &'static str,
 }
 
 pub const COMPILER_INTERFACES: &[CompilerInterface] = &[
@@ -22,7 +31,12 @@ pub const COMPILER_INTERFACES: &[CompilerInterface] = &[
         module: "Safe.Coerce",
         implementation: InterfaceImplementation::Compiler,
         values: &[("coerce", Intrinsic::Coerce)],
-        types: &[("Coercible", TypeId::COERCIBLE)],
+        types: &[CompilerType {
+            name: "Coercible",
+            namespace: Namespace::Class,
+            id: TypeId::COERCIBLE,
+            defined_in: "Prim.Coerce",
+        }],
         classes: &[],
     },
     CompilerInterface {
@@ -62,8 +76,18 @@ pub const COMPILER_INTERFACES: &[CompilerInterface] = &[
             ("cancel", Intrinsic::ControlCancel),
         ],
         types: &[
-            ("Control", TypeId::CONTROL),
-            ("Resumption", TypeId::RESUMPTION),
+            CompilerType {
+                name: "Control",
+                namespace: Namespace::Type,
+                id: TypeId::CONTROL,
+                defined_in: "Prim.Control",
+            },
+            CompilerType {
+                name: "Resumption",
+                namespace: Namespace::Type,
+                id: TypeId::RESUMPTION,
+                defined_in: "Prim.Control",
+            },
         ],
         classes: &[],
     },

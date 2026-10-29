@@ -296,3 +296,100 @@ fn verifier_rejects_reopened_chains_and_class_changes() {
         "one instance chain contains different classes",
     );
 }
+
+#[test]
+fn verifier_checks_imported_type_namespace_and_member_shape() {
+    for (namespace, reference, constructors, valid) in [
+        (
+            Namespace::Type,
+            TypeReference::Builtin(BuiltinType::Int),
+            vec![],
+            true,
+        ),
+        (
+            Namespace::Class,
+            TypeReference::Named(TypeId::new(ModuleId(1), 0)),
+            vec![],
+            true,
+        ),
+        (
+            Namespace::TypeOperator,
+            TypeReference::Builtin(BuiltinType::Int),
+            vec![],
+            true,
+        ),
+        (
+            Namespace::Value,
+            TypeReference::Builtin(BuiltinType::Int),
+            vec![],
+            false,
+        ),
+        (
+            Namespace::Class,
+            TypeReference::Builtin(BuiltinType::Int),
+            vec![],
+            false,
+        ),
+        (
+            Namespace::Class,
+            TypeReference::Named(TypeId::new(ModuleId(1), 0)),
+            vec![("C".into(), SymbolId::new(ModuleId(1), 1))],
+            false,
+        ),
+        (
+            Namespace::TypeOperator,
+            TypeReference::Builtin(BuiltinType::Int),
+            vec![("C".into(), SymbolId::new(ModuleId(1), 1))],
+            false,
+        ),
+    ] {
+        let mut module = module_with_instances(vec![]);
+        module.imports.push(Import {
+            module: ModuleId(1),
+            module_name: "Dependency".into(),
+            alias: None,
+            kind: ImportKind::Implicit,
+            symbols: vec![],
+            fixities: vec![],
+            span: TextRange::new(10, 20),
+            types: vec![ImportedType {
+                defined_in: DefinitionOrigin::Source(ModuleId(1)),
+                reference,
+                name: "T".into(),
+                namespace,
+                constructors,
+                opaque: false,
+                span: TextRange::new(12, 13),
+            }],
+        });
+        let result = module.verify();
+        assert_eq!(result.is_ok(), valid, "{namespace:?}: {result:?}");
+        if !valid {
+            assert!(result.unwrap_err().iter().any(|error| {
+                error.message == "imported type has an invalid namespace or member shape"
+                    && error.span == TextRange::new(12, 13)
+            }));
+        }
+    }
+}
+
+#[test]
+fn symbolic_bootstrap_operators_have_complete_registry_owned_metadata() {
+    for intrinsic in Intrinsic::ALL {
+        let descriptor = intrinsic.descriptor();
+        let symbolic = descriptor
+            .name
+            .chars()
+            .next()
+            .is_some_and(|first| !first.is_alphabetic() && first != '_');
+        let fixity = descriptor.bootstrap_operator_fixity();
+        assert_eq!(fixity.is_some(), symbolic, "{}", descriptor.name);
+        if let Some(fixity) = fixity {
+            assert_eq!(fixity.operator, descriptor.name);
+            assert_eq!(fixity.target, FixityTarget::Value(intrinsic.symbol()));
+            assert_eq!(fixity.defined_in, DefinitionOrigin::Intrinsic(intrinsic));
+            assert_eq!(fixity.associativity, Associativity::Left);
+            assert_eq!(fixity.precedence, 5);
+        }
+    }
+}

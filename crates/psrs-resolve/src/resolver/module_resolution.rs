@@ -5,13 +5,17 @@ pub(crate) fn resolve_ast_module(
     module: ast::Module,
     module_id: ModuleId,
     inputs: ModuleInputs,
-) -> Result<hir::Module, Vec<ResolveError>> {
+) -> super::diagnostics::ModuleResolution {
     if is_prim_module(&module.name.text) {
-        return Err(vec![ResolveError::named(
-            ResolveErrorKind::CannotDefinePrimModules,
-            module.name.text,
-            module.name.span,
-        )]);
+        return super::diagnostics::ModuleResolution {
+            module: None,
+            warnings: vec![],
+            errors: vec![ResolveError::named(
+                ResolveErrorKind::CannotDefinePrimModules,
+                module.name.text,
+                module.name.span,
+            )],
+        };
     }
 
     let mut globals = HashMap::new();
@@ -91,10 +95,18 @@ pub(crate) fn resolve_ast_module(
         inputs.externals,
         inputs.imports,
         inputs.export_items,
-        Vec::new(),
         errors,
     );
-    let local_fixities = resolver.resolve_fixity_declarations(&module.fixities);
+    resolver.install_local_scope(
+        module_id,
+        &module.name.text,
+        &module.declarations,
+        &module.foreign_imports,
+        &type_declarations,
+        &plans,
+    );
+    let local_fixities =
+        resolver.resolve_fixity_declarations(module_id, &module.name.text, &module.fixities);
     resolver.opaque_types.extend(opaque_types);
     resolver.note_imported_opaque_types();
 
@@ -276,6 +288,7 @@ pub(crate) fn resolve_ast_module(
         })
         .collect();
     let local_interface = super::interface::Interface::local(
+        module_id,
         &declarations,
         &resolver.externals,
         &types,
@@ -290,6 +303,7 @@ pub(crate) fn resolve_ast_module(
         &instances,
     );
 
+    let warnings = resolver.warnings;
     if resolver.errors.is_empty() {
         let resolved = hir::Module {
             id: module_id,
@@ -304,14 +318,26 @@ pub(crate) fn resolve_ast_module(
             span: module.span,
         };
         match resolved.verify() {
-            Ok(()) => Ok(resolved),
-            Err(invariant_errors) => Err(invariant_errors
-                .into_iter()
-                .map(|error| ResolveError::invalid_hir(error.span, error.message))
-                .collect()),
+            Ok(()) => super::diagnostics::ModuleResolution {
+                module: Some(resolved),
+                errors: vec![],
+                warnings,
+            },
+            Err(invariant_errors) => super::diagnostics::ModuleResolution {
+                module: None,
+                warnings,
+                errors: invariant_errors
+                    .into_iter()
+                    .map(|error| ResolveError::invalid_hir(error.span, error.message))
+                    .collect(),
+            },
         }
     } else {
-        Err(resolver.errors)
+        super::diagnostics::ModuleResolution {
+            module: None,
+            errors: resolver.errors,
+            warnings,
+        }
     }
 }
 

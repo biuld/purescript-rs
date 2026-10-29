@@ -2,9 +2,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod coercion;
+mod conflict_diagnostics;
 mod deriving;
+mod export_assembly;
 mod guard_continuations;
 mod import_aliases;
+mod import_provenance;
 mod inferred_imports;
 mod library_foreign;
 mod rank_n;
@@ -14,6 +17,7 @@ mod reflectable;
 mod reports;
 mod residual_constraints;
 mod rows;
+mod scope_extraction;
 mod self_exports;
 mod symbol_reflection;
 

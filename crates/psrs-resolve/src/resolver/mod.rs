@@ -1,15 +1,20 @@
+use crate::scope::ScopedName;
 use psrs_ast as ast;
+use psrs_hir::Namespace;
 use psrs_hir::{
     self as hir, Declaration, ExternalKind, ExternalSymbol, ModuleId, SymbolId, TypeId,
 };
 use psrs_span::TextRange;
 use std::collections::{HashMap, HashSet};
 
+mod diagnostics;
 mod program;
+pub use diagnostics::ResolveWarning;
 
 pub use program::{
-    ProgramError, ResolveOptions, compiler_provided_module, resolve_program,
-    resolve_program_partial, resolve_program_with_options,
+    ProgramError, ProgramResolution, ProgramWarning, ResolveOptions, compiler_provided_module,
+    resolve_program, resolve_program_partial, resolve_program_partial_with_warnings,
+    resolve_program_with_options, resolve_program_with_warnings,
 };
 
 mod bootstrap;
@@ -223,6 +228,7 @@ pub fn resolve_module_with_externals(
             export_items: None,
         },
     )
+    .into_result()
 }
 
 /// The allocated IDs for one type declaration, aligned with its constructors
@@ -245,7 +251,7 @@ fn plan_type_declarations(
     errors: &mut Vec<ResolveError>,
 ) -> (
     Vec<PlannedType>,
-    HashMap<String, TypeId>,
+    HashMap<ScopedName, TypeId>,
     HashSet<TypeId>,
     u32,
 ) {
@@ -284,7 +290,11 @@ fn plan_type_declarations(
                 .or_insert(symbol);
         }
 
-        if type_names.contains_key(&name.text)
+        if type_names.contains_key(&ScopedName::unqualified(Namespace::Type, name.text.clone()))
+            || type_names.contains_key(&ScopedName::unqualified(
+                Namespace::Class,
+                name.text.clone(),
+            ))
             || (matches!(declaration, ast::TypeDeclaration::Class(_))
                 && constructor_held_names.contains(&name.text))
         {
@@ -306,7 +316,12 @@ fn plan_type_declarations(
         for constructor in type_constructors(declaration) {
             constructor_held_names.insert(constructor.name.text.clone());
         }
-        type_names.insert(name.text.clone(), id);
+        let namespace = if matches!(declaration, ast::TypeDeclaration::Class(_)) {
+            Namespace::Class
+        } else {
+            Namespace::Type
+        };
+        type_names.insert(ScopedName::unqualified(namespace, name.text.clone()), id);
 
         let mut member_symbols = Vec::new();
         for member in type_members(declaration) {
