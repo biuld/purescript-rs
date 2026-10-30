@@ -20,6 +20,7 @@ mod rows;
 mod scope_extraction;
 mod self_exports;
 mod symbol_reflection;
+mod unreachable_instances;
 
 type SourceFile = (&'static str, &'static str);
 type SourceSet<'a> = &'a [SourceFile];

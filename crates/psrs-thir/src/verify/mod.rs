@@ -143,7 +143,8 @@ fn verify_expr_inner(expression: &Expr, module: &Module, errors: &mut Vec<Verify
         | ExprKind::Number(_)
         | ExprKind::Boolean(_)
         | ExprKind::String(_)
-        | ExprKind::Char(_) => {}
+        | ExprKind::Char(_)
+        | ExprKind::Trap => {}
         ExprKind::Array(elements) => {
             for element in elements {
                 verify_expr(element, module, errors);

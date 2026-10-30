@@ -34,7 +34,8 @@ fn scan_expr_locals(expression: &psrs_thir::Expr, max: &mut Option<u32>) {
         | psrs_thir::ExprKind::Number(_)
         | psrs_thir::ExprKind::Boolean(_)
         | psrs_thir::ExprKind::String(_)
-        | psrs_thir::ExprKind::Char(_) => {}
+        | psrs_thir::ExprKind::Char(_)
+        | psrs_thir::ExprKind::Trap => {}
         psrs_thir::ExprKind::Array(elements) => {
             for element in elements {
                 scan_expr_locals(element, max);

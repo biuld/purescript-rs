@@ -71,6 +71,7 @@ fn lower_expr_inner(
     }
     let kind = match expression.kind {
         TypedExprKind::Local(id) => ExprKind::Local(id),
+        TypedExprKind::Trap => ExprKind::Trap,
         TypedExprKind::Global(id) => {
             // `Prim.undefined` type checks as `forall a. a` but has no runtime
             // representation, and none of the primitive lowering shapes

@@ -124,6 +124,7 @@ impl Checker {
             | InferredExprKind::String(_)
             | InferredExprKind::Char(_)
             | InferredExprKind::Hole
+            | InferredExprKind::Trap
             | InferredExprKind::PendingMethod { .. } => {}
             InferredExprKind::Method { wanted, .. } | InferredExprKind::Evidence(wanted) => {
                 self.collect_wanted_variables(*wanted, level, out, &mut HashSet::new());

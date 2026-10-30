@@ -54,11 +54,11 @@ what remains in each layer.
 | L3 kinds | 50/50 failing | official kind `errorCode`s; `QuantificationCheckFailureInKind` 1/1; `QuantificationCheckFailureInType` 1/1; `KindsDoNotUnify` 24/24; reconfirmed 2026-10-29 |
 | L4 types | 65/65 failing | official `errorCode`s; `TypesDoNotUnify` 41/41; `HoleInferredType` 10/10; `IncorrectConstructorArity` 3/3; `PropertyIsMissing` 2/2; `AdditionalProperty` 1/1; reconfirmed 2026-10-29 |
 | L5 classes | 101/101 failing | official `errorCode`s; `NoInstanceFound` 53/53; `PossiblyInfiniteCoercibleInstance` 1/1; `CannotDeriveNewtypeForData` 1/1; reconfirmed 2026-10-29 |
-| L6/M7 runtime | 325/340 programs | all exit 0; 15 do not agree: 8 P5 typecheck, 3 P5 kinds, 2 P0 lex, one assertion trap and BigFunction without a compiler verdict under its 8 GiB bound. All 365 roots, 74 support sources and 25 unchanged FFI exclusions are accounted for. Final common-scope measurement on 2026-10-29 recovers `ResolvableScopeConflict` and `ResolvableScopeConflict3` against 323/340, with no loss and unchanged runtime limits. The complete four-worker inventory takes 1748.934 seconds. Package e3ff8e6 corrects the target WASI umbrella; official upstream sources are unchanged. See [import provenance acceptance](docs/implementation/frontend/import-provenance.md) and [D-04](docs/design/D-04-suite-roadmap.md). |
+| L6/M7 runtime | 326/340 programs | all exit 0; 14 do not agree: 7 P5 typecheck, 3 P5 kinds, 2 P0 lex, one assertion trap and BigFunction without a compiler verdict under its 8 GiB bound. All 365 roots, 74 support sources and 25 unchanged FFI exclusions are accounted for. The 2026-10-30 measurement recovers `4483` against 325/340, with no loss and unchanged limits, corpus and locked library. The complete four-worker inventory takes 1754.677 seconds. See [unreachable dictionary acceptance](docs/implementation/frontend/unreachable-instance-dictionaries.md) and [D-04](docs/design/D-04-suite-roadmap.md). |
 | M8 warnings, optimization | not measured | no scoreboard exists |
 
 Frontend counts use source files; runtime counts use program roots with their
-support sources. The 2026-10-29 runtime remeasurement uses the release harness
+support sources. The 2026-10-30 runtime remeasurement uses the release harness
 and records completion, not agreement with upstream output goldens. Its program
 denominator is not directly comparable with the earlier per-file totals.
 

@@ -49,6 +49,8 @@ pub(super) enum InferredExprKind {
     Boolean(bool),
     String(String),
     Char(char),
+    /// A computation that never returns a value, at its checked context type.
+    Trap,
     Array(Vec<InferredExpr>),
     Record(Vec<(String, InferredExpr)>),
     RecordUpdate {

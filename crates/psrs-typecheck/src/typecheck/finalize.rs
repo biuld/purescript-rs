@@ -37,6 +37,7 @@ impl Checker {
             InferredExprKind::Boolean(value) => thir::ExprKind::Boolean(value),
             InferredExprKind::String(value) => thir::ExprKind::String(value),
             InferredExprKind::Char(value) => thir::ExprKind::Char(value),
+            InferredExprKind::Trap => thir::ExprKind::Trap,
             InferredExprKind::Hole => {
                 self.state.errors.push(TypeCheckError::new(
                     TypeCheckErrorKind::HoleInferredType,

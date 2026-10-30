@@ -110,6 +110,7 @@ impl Context<'_> {
             ExprKind::Boolean(_) => self.primitive_shape(expression, TypeConstructor::Boolean),
             ExprKind::String(_) => self.primitive_shape(expression, TypeConstructor::String),
             ExprKind::Char(_) => self.primitive_shape(expression, TypeConstructor::Char),
+            ExprKind::Trap => {}
             ExprKind::Array(elements) => {
                 if let Some(element) = array_element(self.module, expression.ty) {
                     for value in elements {

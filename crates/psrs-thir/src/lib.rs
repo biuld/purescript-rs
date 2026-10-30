@@ -270,6 +270,11 @@ pub enum ExprKind {
     Boolean(bool),
     String(String),
     Char(char),
+    /// A nonreturning computation at the expression's checked type. This does
+    /// not construct a value of that type. P5 owns source authorization; the
+    /// verifier checks type/scope consistency, not runtime unreachability.
+    /// Core lowering preserves the control-flow edge as a target trap.
+    Trap,
     Array(Vec<Expr>),
     Record(Vec<(String, Expr)>),
     RecordUpdate {

@@ -120,7 +120,8 @@ fn walk_expr(expression: &psrs_thir::Expr, seen: &mut Seen) {
         | ExprKind::Number(_)
         | ExprKind::Boolean(_)
         | ExprKind::String(_)
-        | ExprKind::Char(_) => {}
+        | ExprKind::Char(_)
+        | ExprKind::Trap => {}
     }
 }
 

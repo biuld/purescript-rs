@@ -141,6 +141,13 @@ and type-class constraints have explicit evidence. Patterns and source-level
 constructs may remain here. THIR has no runtime offsets, Wasm indices, or
 calling-convention fields.
 
+THIR can express a nonreturning computation as `Trap` at a checked context
+type. It does not fabricate a value of that type. The verifier checks type
+references, lexical variable scope and contextual type compatibility; it does
+not prove the computation is unreachable. P5 owns the source rule that produces
+it. P6 explicitly lowers this semantic control-flow edge to Core's existing
+`Trap`, preserving its full type and source span.
+
 THIR's `Type` is the uniform application spine specified for the frontend
 checked types: an arrow is application of the `Function` constructor, a record
 is the `Record` constructor applied to a row, and rows, quantifiers,

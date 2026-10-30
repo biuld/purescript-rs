@@ -144,6 +144,19 @@ with `InvalidDerivedInstance`. THIR compares instance context dictionaries
 with semantic type equality, including alpha-equivalent method quantifiers;
 Core lowering consumes that verified result rather than comparing arena IDs.
 
+An ordinary empty instance with a direct constraint on the canonical
+`Prim.TypeError.Fail` class has an unreachable dictionary body. It may omit all
+methods and superclass implementations; its full dictionary type, instance
+head, context kinds and ordinary context parameters are still checked and
+retained. P5 expresses the body as a typed nonreturning computation and wraps
+it in the usual dictionary lambdas, preserving instance-head quantification.
+This exemption does not apply to partial nonempty bodies, another class with
+the same spelling, indirect superclass paths to `Fail`, or other report-only
+primitives. Given evidence can propagate the constraint, but a closed use still
+reports the custom `NoInstanceFound` error. No empty successful-looking record,
+fabricated method value or general `Prim.undefined` runtime representation is
+introduced. See the [unreachable-instance evidence](../../../implementation/frontend/unreachable-instance-dictionaries.md).
+
 Elaboration turns a constrained binding into explicit evidence parameters and inserts evidence at overloaded uses. A method selection projects from its dictionary; a superclass selection follows a dictionary field. The frontend proves and records the selected path. Backend optimization may specialize dictionaries but cannot change which instance was selected. Which constraints become parameters is decided by generalization, not here: a declaration's scheme carries the constraints inference retained, and elaboration realizes exactly those as dictionary parameters, so a signature and an inferred scheme produce the same evidence shape.
 
 A superclass edge is instantiated, never re-derived. Dictionary construction and superclass search substitute the subclass's arguments into the edge's template; construction checks the field type, while lookup compares the instantiated arguments against the wanted constraint, so an edge written over an arbitrary type such as `C (Array a)` needs no separate rule. The dictionary field that stores a superclass dictionary is chosen from the edge's position, so the evidence and the field agree by construction.
