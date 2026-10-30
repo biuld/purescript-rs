@@ -16,6 +16,7 @@ mod record_kinds;
 mod reflectable;
 mod reports;
 mod residual_constraints;
+mod row_multiplicity;
 mod rows;
 mod scope_extraction;
 mod self_exports;

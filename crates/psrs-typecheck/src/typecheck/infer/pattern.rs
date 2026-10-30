@@ -184,17 +184,8 @@ impl Checker {
                         return None;
                     }
                 }
-                let mut labels = HashSet::new();
                 let mut lowered = Vec::with_capacity(fields.len());
                 for (label, field_pattern) in fields {
-                    if !labels.insert(label) {
-                        self.state.errors.push(TypeCheckError::new(
-                            TypeCheckErrorKind::TypeMismatch,
-                            field_pattern.span,
-                            format!("record label `{label}` occurs more than once"),
-                        ));
-                        return None;
-                    }
                     let field_ty = if let Some((_, field_ty)) = record_fields
                         .0
                         .iter()

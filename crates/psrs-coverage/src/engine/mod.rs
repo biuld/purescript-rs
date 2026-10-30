@@ -349,11 +349,17 @@ where
         Pattern::Record { fields, .. } if shape.head == Head::Record => shape
             .fields
             .iter()
-            .map(|(label, ty)| {
+            .enumerate()
+            .map(|(index, (label, ty))| {
+                let occurrence = shape.fields[..index]
+                    .iter()
+                    .filter(|(prior, _)| prior == label)
+                    .count();
                 let label = label.as_deref().expect("record shapes have field labels");
                 fields
                     .iter()
-                    .find(|(field, _)| field == label)
+                    .filter(|(field, _)| field == label)
+                    .nth(occurrence)
                     .map_or_else(|| Pattern::Any { ty: *ty }, |(_, pat)| pat.clone())
             })
             .collect(),

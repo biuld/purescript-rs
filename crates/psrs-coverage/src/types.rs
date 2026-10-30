@@ -36,7 +36,10 @@ pub trait Types<Ty: Copy> {
     /// Fields guaranteed by a checked record type, if this is one. Every
     /// analyzed pattern field must belong to this set. An open tail may add
     /// fields that record patterns do not inspect; suppliers need not invent
-    /// those unknown fields. Closed types supply their complete field set.
+    /// those unknown fields. Closed types supply every logical occurrence in
+    /// stable label order, including repeated labels. Coverage uses independent
+    /// columns for those occurrences, matching the native linter's conservative
+    /// approximation; it does not prove runtime alias correlation.
     fn record_fields(&self, ty: Ty) -> Option<Vec<(String, Ty)>>;
 
     /// Whether this type is the `Boolean` constructor.

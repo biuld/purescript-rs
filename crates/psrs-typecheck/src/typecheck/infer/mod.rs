@@ -257,7 +257,7 @@ impl Checker {
                 })?
             }
             hir::ExprKind::RecordUpdate { expression, fields } => {
-                self.infer_record_update(expression, fields, span)?
+                self.infer_record_update(expression, fields, span, None)?
             }
             hir::ExprKind::FieldAccess { expression, field } => {
                 self.infer_field_access(expression, field, span)?

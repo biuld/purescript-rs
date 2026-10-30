@@ -12,7 +12,11 @@ impl Checker {
             fields: expected_fields,
             ..
         } = self.normalize_row_or_report(expected_row, span);
-        let expected_fields = expected_fields.into_iter().collect::<HashMap<_, _>>();
+        let mut first_fields = HashMap::new();
+        for (label, ty) in expected_fields {
+            first_fields.entry(label).or_insert(ty);
+        }
+        let expected_fields = first_fields;
         self.infer_record_fields(fields, span, |checker, label, value| match expected_fields
             .get(label)
         {
@@ -53,7 +57,7 @@ impl Checker {
         for (label, value) in fields {
             if !labels.insert(label) {
                 self.state.errors.push(TypeCheckError::new(
-                    TypeCheckErrorKind::TypeMismatch,
+                    TypeCheckErrorKind::DuplicateLabel,
                     span,
                     format!("record label `{label}` occurs more than once"),
                 ));
@@ -109,8 +113,38 @@ impl Checker {
         expression: &hir::Expr,
         fields: &[(String, hir::Expr)],
         span: TextRange,
+        expected: Option<&InferType>,
     ) -> Option<(InferredExprKind, InferType)> {
-        let expression = self.infer_expr(expression)?;
+        // Native check' ObjectUpdate replaces updated entries in the expected
+        // row with unknowns before checking the base. Its zip introduces one
+        // unknown per update, so a repeated expected label is not silently
+        // retained as a second source field. In inference mode the shared tail
+        // instead records all occurrences left after probing the first one.
+        let expected_fields = expected
+            .and_then(record_row)
+            .map(|row| self.normalize_row_or_report(row, span));
+        let source_expected = expected_fields.as_ref().map(|row| {
+            let updated: HashSet<_> = fields.iter().map(|(label, _)| label).collect();
+            let mut replaced = row
+                .fields
+                .iter()
+                .filter(|(label, _)| updated.contains(label))
+                .take(fields.len())
+                .map(|(label, _)| (label.clone(), self.fresh()))
+                .collect::<Vec<_>>();
+            replaced.extend(
+                row.fields
+                    .iter()
+                    .filter(|(label, _)| !updated.contains(label))
+                    .cloned(),
+            );
+            record_type(replaced, row.tail.to_type())
+        });
+        let errors_before = self.state.errors.len();
+        let expression = self.infer_expr_with_expected(expression, source_expected)?;
+        if self.state.errors.len() != errors_before {
+            return None;
+        }
         let expression_span = expression.span;
         let expression = self.instantiate_all_expr(expression, expression_span);
         let mut inferred = Vec::with_capacity(fields.len());
@@ -119,13 +153,23 @@ impl Checker {
         for (label, value) in fields {
             if !labels.insert(label) {
                 self.state.errors.push(TypeCheckError::new(
-                    TypeCheckErrorKind::TypeMismatch,
+                    TypeCheckErrorKind::DuplicateLabel,
                     span,
                     format!("record label `{label}` occurs more than once"),
                 ));
                 continue;
             }
-            let value = self.infer_record_field(value)?;
+            let field_expected = expected_fields.as_ref().and_then(|row| {
+                row.fields
+                    .iter()
+                    .find(|(field, _)| field == label)
+                    .map(|(_, ty)| ty.clone())
+            });
+            let value = if let Some(expected) = field_expected {
+                self.infer_expr_with_expected(value, Some(expected))?
+            } else {
+                self.infer_record_field(value)?
+            };
             probed.push((label.clone(), self.fresh()));
             inferred.push((label.clone(), value));
         }

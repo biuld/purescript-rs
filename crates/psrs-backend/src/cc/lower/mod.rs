@@ -301,7 +301,7 @@ impl FunctionLowerer<'_> {
             self.record_types,
             self.function_types,
         )?;
-        if self.module.is_record_type(expression.ty) {
+        if matches!(expression.kind, ExprKind::Record { .. }) {
             let layout =
                 ClassLayout::from_record_type(self.module, expression.ty).map_err(|message| {
                     vec![BackendError::new(

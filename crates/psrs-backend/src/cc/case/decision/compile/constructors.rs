@@ -40,8 +40,31 @@ impl Compiler<'_> {
                 _ => None,
             })
             .unwrap_or(rows[0].span);
-        let mut fields = Vec::with_capacity(field_types.len());
-        for (index, declared_type) in field_types.iter().copied().enumerate() {
+        // Each repeated record pattern tests the same projected value. Keep
+        // every occurrence as a matrix column so bindings and refutable tests
+        // cannot disappear when a label is selected more than once.
+        let mut slots = Vec::new();
+        for index in 0..field_types.len() {
+            let occurrences = if record {
+                rows.iter()
+                    .map(|row| match &row.patterns[column] {
+                        SurfacePattern::Record { fields, .. } => fields
+                            .iter()
+                            .filter(|(label, _)| label == &surface.record_fields[index].0)
+                            .count(),
+                        _ => 0,
+                    })
+                    .max()
+                    .unwrap_or(0)
+                    .max(1)
+            } else {
+                1
+            };
+            slots.extend((0..occurrences).map(|occurrence| (index, occurrence)));
+        }
+        let mut fields = Vec::with_capacity(slots.len());
+        for &(index, occurrence) in &slots {
+            let declared_type = field_types[index];
             let explicit = rows.iter().find_map(|row| {
                 let pattern = row.patterns.get(column)?;
                 match pattern {
@@ -54,7 +77,8 @@ impl Compiler<'_> {
                         let label = &surface.record_fields[index].0;
                         fields
                             .iter()
-                            .find(|(name, _)| name == label)
+                            .filter(|(name, _)| name == label)
+                            .nth(occurrence)
                             .map(|(_, pat)| pat)
                     }
                     _ => None,
@@ -98,13 +122,14 @@ impl Compiler<'_> {
                 SurfacePattern::Record {
                     fields: pattern_fields,
                     ..
-                } if record => surface
-                    .record_fields
+                } if record => slots
                     .iter()
-                    .map(|(label, _)| {
+                    .map(|&(index, occurrence)| {
+                        let label = &surface.record_fields[index].0;
                         pattern_fields
                             .iter()
-                            .find(|(name, _)| name == label)
+                            .filter(|(name, _)| name == label)
+                            .nth(occurrence)
                             .map_or(
                                 SurfacePattern::Any {
                                     ty: surface
@@ -134,7 +159,12 @@ impl Compiler<'_> {
         child_columns.splice(column..column + 1, fields);
         let aliases = canonicalize(&mut child_columns, &mut specialized);
         let mut actions = map_actions(&aliases, &available, action_span);
-        for index in needed {
+        let mut projected = HashSet::new();
+        for slot in needed {
+            let index = slots[slot].0;
+            if !projected.insert(index) {
+                continue;
+            }
             let raw_key = parent.key.child(if let Some(symbol) = symbol {
                 PathStep::ConstructorField(symbol, index as u32)
             } else {
@@ -151,7 +181,7 @@ impl Compiler<'_> {
                 field: index as u32,
                 source_type: parent.ty,
                 declared_type: field_types[index],
-                target_type: child_columns[column + index].ty,
+                target_type: child_columns[column + slot].ty,
                 constructor,
                 newtype: self.newtype_field(parent.ty).is_some(),
                 span: action_span,
@@ -367,7 +397,7 @@ impl Compiler<'_> {
     pub(super) fn surface(&self, ty: TypeId) -> Result<DecisionSurface, &'static str> {
         match self.module.types.get(ty.0 as usize) {
             _ if self.module.is_record_type(ty) => {
-                let record_fields = self.module.record_fields(ty).unwrap_or_default();
+                let record_fields = self.module.record_projection_fields(ty).unwrap_or_default();
                 Ok(DecisionSurface {
                     cases: Vec::new(),
                     record_fields,

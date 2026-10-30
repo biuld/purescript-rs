@@ -4,6 +4,9 @@ use psrs_span::TextRange;
 pub enum TypeCheckErrorKind {
     InvalidHir,
     TypeMismatch,
+    /// A record literal or update repeats a field label. Type rows and record
+    /// patterns have their own occurrence semantics and do not use this error.
+    DuplicateLabel,
     /// A binding would give a type a kind its recorded kind does not admit, so
     /// the kind equation `bind_type_variable` solves has no solution.
     KindsDoNotUnify,
@@ -209,6 +212,7 @@ impl TypeCheckErrorKind {
     pub fn error_code(&self) -> Option<&'static str> {
         Some(match self {
             TypeCheckErrorKind::TypeMismatch => "TypesDoNotUnify",
+            TypeCheckErrorKind::DuplicateLabel => "DuplicateLabel",
             TypeCheckErrorKind::KindsDoNotUnify => "KindsDoNotUnify",
             TypeCheckErrorKind::OccursCheck => "InfiniteType",
             TypeCheckErrorKind::SkolemEscape => "EscapedSkolem",

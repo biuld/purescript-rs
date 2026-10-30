@@ -30,15 +30,6 @@ impl TypeMatcher<'_> {
         ) else {
             return false;
         };
-        for row in [actual_row, expected_row] {
-            let Some((fields, _)) = self.flatten_row(row) else {
-                return false;
-            };
-            let mut labels = HashSet::new();
-            if fields.iter().any(|(label, _)| !labels.insert(label)) {
-                return false;
-            }
-        }
         self.relate_rows(actual_row, expected_row, variance)
     }
 

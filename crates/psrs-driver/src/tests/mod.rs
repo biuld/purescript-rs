@@ -213,6 +213,7 @@ mod source_evidence;
 mod arrays;
 
 mod records;
+mod row_multiplicity;
 
 mod functions;
 mod guard_let;

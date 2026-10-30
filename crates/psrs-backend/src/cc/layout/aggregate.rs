@@ -219,7 +219,7 @@ impl Builder<'_> {
                 None,
             )
         } else {
-            let Some(fields) = self.module.record_fields(id) else {
+            let Some(fields) = self.module.record_projection_fields(id) else {
                 self.active.remove(&id);
                 return Err(layout_error(
                     span,

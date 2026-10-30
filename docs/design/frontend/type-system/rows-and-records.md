@@ -14,7 +14,7 @@ This document owns row types, unification, row constraints, record literals/acce
 
 ## Background
 
-`{ x :: Int | r }` abbreviates `Record (x :: Int | r)` with `r :: Row Type`. A closed row ends in the empty row; an open row ends in a variable. Row entries are matched by label rather than textual order. The primitive `Prim.Row` classes (`Cons`, `Lacks`, `Union`, `Nub`) expose row relationships through type-class constraints and functional dependencies. `Variant` is a library type constructor over a row, rather than a separate built-in row kind.
+`{ x :: Int | r }` abbreviates `Record (x :: Int | r)` with `r :: Row Type`. A closed row ends in the empty row; an open row ends in a variable. Row entries are matched by label. Distinct-label order is irrelevant; repeated occurrences of the same label retain their relative order. The primitive `Prim.Row` classes (`Cons`, `Lacks`, `Union`, `Nub`) expose row relationships through type-class constraints and functional dependencies. `Variant` is a library type constructor over a row, rather than a separate built-in row kind.
 
 ## Model
 
@@ -33,7 +33,8 @@ a row-polymorphic variable is an ordinary variable whose recorded kind is `Row k
 Rows therefore gain nothing from a representation of their own, and the kind of a row
 is maintained by the shared kind solver rather than by a row-local table.
 
-Rows preserve source label ranges but compare modulo label order. A label is a
+Rows preserve source label ranges and every occurrence. Comparison ignores
+the order of distinct labels and pairs equal labels in stable occurrence order. A label is a
 type-level `Symbol` value: a sequence of Unicode scalar values, distinct from
 identifier text, with no Unicode normalization
 ([DEC-16](../../../decision/DEC-16-scalar-strings-and-utf8-storage.md)). An
@@ -46,7 +47,7 @@ always have kind `Type`; generic primitive row relations can range over `Row k`.
 
 ## Design
 
-Normalize rows for comparison into labelled entries and a tail while retaining original ranges. Align labels by exact scalar-sequence equality and unify their field types. Sort only for canonical row equality or lookup; field declaration order does not affect a row's meaning. Distribute unmatched entries into open unknown tails with a fresh shared remainder when both sides are open. Reject unmatched entries against a closed or rigid tail. Check record literals against closed or expected open rows, access against a row containing the field, and updates against the official record-update typing rules. Row-based library operations produce or consume class constraints; their primitive solvers share the same row normalizer.
+Normalize rows for comparison into labelled entries and a tail while retaining original ranges. Align labels by exact scalar-sequence equality and unify their field types. Sort only for canonical row equality or lookup; reordering distinct labels does not affect a row's meaning, while swapping equal-label occurrences can change it. Distribute unmatched entries into open unknown tails with a fresh shared remainder when both sides are open. Reject unmatched entries against a closed or rigid tail. Check record literals against closed or expected open rows, access against a row containing the field, and updates against the official record-update typing rules. Row-based library operations produce or consume class constraints; their primitive solvers share the same row normalizer.
 
 Row equality does not depend on the head a row sits under. `Checker::unify` reaches the row normalizer for a `Record`-to-`Record` pair and for any pair where either side is a row, so `Record (x :: Int | r)` and a bare `Row k` argument are one equality: the alternative is that a row-polymorphic declaration's own use reports two identical rows as a mismatch, and that a rule which decides a row cannot bind it.
 
@@ -59,6 +60,29 @@ The primitive row relations are dispatched by resolved class identity to the rul
 Record subsumption also checks missing or additional fields when one side is closed. Preserve label-specific diagnostics and keep type-level `Symbol` values distinct from runtime strings. Type checking does not choose memory offsets or reorder record expressions for codegen.
 
 Rejected alternatives: positional row equality makes field order observable in types; silently discarding duplicate labels breaks row relations; treating row polymorphism as an effect system conflicts with PureScript's ordinary record and library model; and normalizing an unrecognized shape into a closed row hides the error that produced it.
+
+
+Type-row elaboration retains every entry, including repeated labels, and checks
+all their field types. This applies equally to bare rows, record shorthand and
+an explicit `Record` application; an imported alias does not change the rule.
+Projection selects the first occurrence. Record literals and update lists reject
+repeated labels with `DuplicateLabel`; repeated fields in a record pattern
+inspect the same value and must preserve every binding and refutable test.
+These expression rules do not erase occurrences from the type representation.
+
+Expected-type record updates check the base against the expected row with
+updated entries replaced by fresh unknowns, one per update. Inference-mode
+updates instead solve a residual tail from the source row. These native rules
+share row operations but can reject different annotated forms; the checker
+must preserve the expected-type base check and stop when it fails.
+
+Core retains the complete logical row. `record_projection_fields` is its
+label-selection view: the first field type for each label in canonical order.
+P8 uses that explicit view when planning storage and conversions, while
+checking, instantiation and coverage retain all logical occurrences. A closed
+record update reads unchanged fields from the source layout and constructs the
+result layout; changing a field's type may change its physical representation.
+Class dictionary construction still requires unique declared fields.
 
 ## Algorithms
 
@@ -93,7 +117,7 @@ Occurs checks traverse field types and tails. A solver must not bind a rigid row
 
 ## Invariants and verification
 
-Row equality is independent of source label order; matched fields have equal checked types; tails have the correct `Row k` kind; no unknown or duplicate introduced by the solver escapes THIR. An invalid row shape is reported at the range where the shape was found and never silently becomes a closed row, so a caller can still see the fields collected before the failure. Record syntax and an equivalent constructor application reach the same normalizer with the same kinds. Verify closed/open unification, shared-tail cases, rigid tails, duplicate labels, access/update, row-polymorphic library signatures, and the invalid-shape diagnostic against official `purs`; [primitives](prim.md) owns the `Cons`/`Lacks`/`Union`/`Nub` and `RowToList` cases.
+Row equality is independent of distinct-label order and preserves equal-label occurrence order; matched fields have equal checked types; tails have the correct `Row k` kind; no unknown or duplicate introduced by the solver escapes THIR. An invalid row shape is reported at the range where the shape was found and never silently becomes a closed row, so a caller can still see the fields collected before the failure. Record syntax and an equivalent constructor application reach the same normalizer with the same kinds. Verify closed/open unification, shared-tail cases, rigid tails, duplicate labels, access/update, row-polymorphic library signatures, and the invalid-shape diagnostic against official `purs`; [primitives](prim.md) owns the `Cons`/`Lacks`/`Union`/`Nub` and `RowToList` cases.
 
 ## Worked example
 

@@ -28,49 +28,21 @@ impl Matcher<'_> {
         ) else {
             return false;
         };
-        let (Some((actual_fields, actual_tail)), Some((expected_fields, expected_tail))) =
-            (self.flatten_row(actual_row), self.flatten_row(expected_row))
-        else {
-            return false;
-        };
-        let Some(mut expected_fields) = index_fields(expected_fields) else {
-            return false;
-        };
-        let mut actual_rest = Vec::new();
-        let mut seen = HashSet::new();
-        for (label, actual_ty) in actual_fields {
-            if !seen.insert(label.clone()) {
-                return false;
-            }
-            if let Some(expected_ty) = expected_fields.remove(&label) {
-                if !self.subsumes(actual_ty, expected_ty) {
-                    return false;
-                }
-            } else {
-                actual_rest.push((label, actual_ty));
-            }
-        }
-        self.finish_row(
-            actual_rest,
-            actual_tail,
-            expected_fields.into_iter().collect(),
-            expected_tail,
-        )
+        self.relate_rows(actual_row, expected_row, true)
     }
 
-    /// Matches rows embedded inside an invariant type application. Quantified
-    /// row variables may absorb fields regardless of source or canonical field
-    /// order, but field types still compare invariantly.
+    /// Nominal arguments are invariant; record fields use subsumption. Both
+    /// consume the same stable occurrence alignment and residual-tail contract.
     pub(super) fn relate_row_types(&mut self, actual: TypeId, expected: TypeId) -> bool {
-        let (Some((actual_fields, actual_tail)), Some((expected_fields, expected_tail))) =
+        self.relate_rows(actual, expected, false)
+    }
+
+    fn relate_rows(&mut self, actual: TypeId, expected: TypeId, covariant: bool) -> bool {
+        let (Some((mut actual_fields, actual_tail)), Some((mut expected_fields, expected_tail))) =
             (self.flatten_row(actual), self.flatten_row(expected))
         else {
             return false;
         };
-        let mut actual_fields = actual_fields;
-        let mut expected_fields = expected_fields;
-        // Stable sorting makes distinct labels order-independent while pairing
-        // duplicate labels in their original occurrence order.
         actual_fields.sort_by(|left, right| left.0.cmp(&right.0));
         expected_fields.sort_by(|left, right| left.0.cmp(&right.0));
         let (mut actual_index, mut expected_index) = (0, 0);
@@ -81,7 +53,12 @@ impl Matcher<'_> {
             let expected_field = &expected_fields[expected_index];
             match actual_field.0.cmp(&expected_field.0) {
                 std::cmp::Ordering::Equal => {
-                    if !self.equal(actual_field.1, expected_field.1, &mut HashSet::new()) {
+                    let matches = if covariant {
+                        self.subsumes(actual_field.1, expected_field.1)
+                    } else {
+                        self.equal(actual_field.1, expected_field.1, &mut HashSet::new())
+                    };
+                    if !matches {
                         return false;
                     }
                     actual_index += 1;
@@ -291,16 +268,6 @@ impl Matcher<'_> {
             Some(TailKind::Rigid(*variable))
         }
     }
-}
-
-fn index_fields(fields: Vec<(String, TypeId)>) -> Option<HashMap<String, TypeId>> {
-    let mut indexed = HashMap::new();
-    for (label, ty) in fields {
-        if indexed.insert(label, ty).is_some() {
-            return None;
-        }
-    }
-    Some(indexed)
 }
 
 fn same_labels(left: &[(String, TypeId)], right: &[(String, TypeId)]) -> bool {

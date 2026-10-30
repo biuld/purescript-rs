@@ -8,6 +8,7 @@ use psrs_hir::{CaseBranchCoverage, ModuleId, SymbolId, TypeId};
 struct Fixture {
     constructors: std::collections::HashMap<u32, Vec<ConstructorRow<TypeId>>>,
     booleans: std::collections::HashSet<u32>,
+    records: std::collections::HashMap<u32, Vec<(String, TypeId)>>,
 }
 
 impl Fixture {
@@ -60,8 +61,8 @@ impl Types<TypeId> for Fixture {
         self.constructors.get(&ty.index).cloned()
     }
 
-    fn record_fields(&self, _ty: TypeId) -> Option<Vec<(String, TypeId)>> {
-        None
+    fn record_fields(&self, ty: TypeId) -> Option<Vec<(String, TypeId)>> {
+        self.records.get(&ty.index).cloned()
     }
 
     fn boolean_type(&self, ty: TypeId) -> bool {
@@ -139,4 +140,33 @@ fn source(pattern: Pattern<TypeId>) -> Branch<TypeId> {
         coverage: CaseBranchCoverage::Source,
         pattern,
     }
+}
+
+#[test]
+fn repeated_record_patterns_keep_occurrences_in_coverage_columns() {
+    let mut fixture = Fixture::default();
+    fixture.booleans.insert(0);
+    fixture
+        .records
+        .insert(1, vec![("x".into(), Fixture::user_type(0)); 2]);
+    let repeated = |first, second| Pattern::Record {
+        fields: vec![
+            ("x".into(), fixture.literal(first)),
+            ("x".into(), fixture.literal(second)),
+        ],
+        ty: Fixture::user_type(1),
+    };
+    let analysis = analyze(
+        &fixture,
+        Fixture::user_type(1),
+        &[
+            source(repeated(true, false)),
+            source(repeated(true, true)),
+            source(Pattern::Any {
+                ty: Fixture::user_type(1),
+            }),
+        ],
+    );
+    assert!(analysis.exhaustive, "{analysis:?}");
+    assert!(analysis.redundant_branches.is_empty(), "{analysis:?}");
 }

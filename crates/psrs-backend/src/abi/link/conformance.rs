@@ -233,7 +233,7 @@ fn core_enum_cases(module: &CoreModule, id: CoreTypeId) -> Option<Vec<String>> {
 }
 
 fn core_matches_flags(module: &CoreModule, id: CoreTypeId, names: &[String]) -> bool {
-    let Some(fields) = module.record_fields(id) else {
+    let Some(fields) = module.record_projection_fields(id) else {
         return false;
     };
     names.len() == fields.len()
@@ -250,7 +250,7 @@ fn core_matches_flags(module: &CoreModule, id: CoreTypeId, names: &[String]) -> 
 }
 
 fn core_matches_record(module: &CoreModule, id: CoreTypeId, fields: &[CanonicalField]) -> bool {
-    let Some(source_fields) = module.record_fields(id) else {
+    let Some(source_fields) = module.record_projection_fields(id) else {
         return false;
     };
     if fields.len() != source_fields.len() {

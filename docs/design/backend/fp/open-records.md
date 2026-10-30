@@ -44,6 +44,15 @@ Unicode-scalar string ordering, and each value uses the existing recursive
 erased-payload protocol. Runtime labels are field names, not source type IDs or
 runtime type tags. Unknown tails retain their complete label/value contents.
 
+Logical rows may retain repeated type-level labels. Their complete occurrences
+remain authoritative for checked row relations and substitutions. Core's
+`record_projection_fields` supplies the first observable field per label;
+record packing, product layout, dynamic prefix selection and ABI projection
+consume that same view at P8. This explicit storage projection discharges
+shadowed occurrences without changing source types or dictionary uniqueness.
+An immutable closed update reads from its source layout and allocates its
+result layout, including when the updated field changes representation.
+
 ## Design
 
 Closed typed records retain their specialized product layouts. Open records
