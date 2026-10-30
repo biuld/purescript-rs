@@ -1,14 +1,12 @@
 use super::names::Resolver;
 use psrs_ast as ast;
-use psrs_hir::{
-    self as hir, Associativity, ExprKind, LocalId, ModuleId, ResolvedOperator, SymbolId,
-};
+use psrs_hir::{self as hir, Associativity, ExprKind, ResolvedOperator};
 
 impl Resolver {
     pub(super) fn resolve_operator_chain(
         &mut self,
         operands: Vec<ast::Expr>,
-        operators: Vec<ast::Operator>,
+        operators: Vec<ast::ValueOperator>,
     ) -> Option<ExprKind> {
         let operands = operands
             .into_iter()
@@ -16,7 +14,7 @@ impl Resolver {
             .collect::<Option<Vec<_>>>()?;
         let operators = operators
             .into_iter()
-            .map(|operator| self.resolve_chain_operator(&operator.name.text, operator.span))
+            .map(|operator| self.resolve_value_operator(operator))
             .collect::<Option<Vec<_>>>()?;
         Some(ExprKind::OperatorChain {
             operands,
@@ -24,14 +22,31 @@ impl Resolver {
         })
     }
 
+    fn resolve_value_operator(
+        &mut self,
+        operator: ast::ValueOperator,
+    ) -> Option<hir::ResolvedValueOperator> {
+        match operator {
+            ast::ValueOperator::Alias(operator) => Some(value_operator(
+                self.resolve_operator(&operator.name.text, operator.span)?,
+            )),
+            ast::ValueOperator::Backtick { function, span } => Some(hir::ResolvedValueOperator {
+                function: Box::new(self.resolve_expr(*function)?),
+                operator_span: span,
+                associativity: Associativity::Left,
+                precedence: 10,
+            }),
+        }
+    }
+
     pub(super) fn resolve_operator_section(
         &mut self,
-        operator: ast::Name,
+        operator: ast::ValueOperator,
         operand: ast::Expr,
         side: ast::SectionSide,
         span: psrs_span::TextRange,
     ) -> Option<ExprKind> {
-        let operator = self.resolve_chain_operator(&operator.text, operator.span)?;
+        let operator = self.resolve_value_operator(operator)?;
         let operand = self.resolve_expr(operand)?;
         let binder = self.new_local(format!("__psrs_section_{}", span.start), span);
         Some(ExprKind::OperatorSection {
@@ -70,24 +85,10 @@ impl Resolver {
             .unwrap_or((Associativity::Left, 10));
         Some(ResolvedOperator {
             symbol,
-            local: None,
             operator_span: span,
             associativity,
             precedence,
         })
-    }
-
-    /// A backticked identifier is the value itself, not a fixity declaration.
-    /// A name in scope wins. Otherwise the operator is the global of that name.
-    fn resolve_chain_operator(
-        &mut self,
-        name: &str,
-        span: psrs_span::TextRange,
-    ) -> Option<ResolvedOperator> {
-        if let Some(local) = self.lookup_local(name).map(|binder| binder.id) {
-            return Some(local_operator(local, span));
-        }
-        self.resolve_operator(name, span)
     }
 
     fn bootstrap_operator(
@@ -139,7 +140,6 @@ impl Resolver {
         };
         Some(ResolvedOperator {
             symbol: external.symbol,
-            local: None,
             operator_span: span,
             associativity,
             precedence,
@@ -147,13 +147,15 @@ impl Resolver {
     }
 }
 
-/// Backticked values sit above the symbolic operator table, left-associative.
-fn local_operator(local: LocalId, span: psrs_span::TextRange) -> ResolvedOperator {
-    ResolvedOperator {
-        symbol: SymbolId::new(ModuleId::INTRINSICS, u32::MAX),
-        local: Some(local),
-        operator_span: span,
-        associativity: Associativity::Left,
-        precedence: 10,
+fn value_operator(operator: ResolvedOperator) -> hir::ResolvedValueOperator {
+    let function = hir::Expr {
+        kind: ExprKind::Global(operator.symbol),
+        span: operator.operator_span,
+    };
+    hir::ResolvedValueOperator {
+        function: Box::new(function),
+        operator_span: operator.operator_span,
+        associativity: operator.associativity,
+        precedence: operator.precedence,
     }
 }

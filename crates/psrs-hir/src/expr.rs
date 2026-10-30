@@ -83,10 +83,10 @@ pub enum ExprKind {
     },
     OperatorChain {
         operands: Vec<Expr>,
-        operators: Vec<ResolvedOperator>,
+        operators: Vec<ResolvedValueOperator>,
     },
     OperatorSection {
-        operator: ResolvedOperator,
+        operator: ResolvedValueOperator,
         operand: Box<Expr>,
         binder: LocalBinder,
         side: SectionSide,
@@ -139,13 +139,19 @@ fn expr_eq(left: &Expr, right: &Expr) -> bool {
     left.span == right.span && left.kind == right.kind
 }
 
+/// A resolved expression used as an infix function. P4 consumes the function
+/// and fixity together; patterns/type operators keep their own named heads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedValueOperator {
+    pub function: Box<Expr>,
+    pub operator_span: TextRange,
+    pub associativity: Associativity,
+    pub precedence: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedOperator {
     pub symbol: SymbolId,
-    /// A backticked value in scope, such as `` `f` ``. The CST grammar binds
-    /// that form tighter than every symbolic operator. `symbol` is unused
-    /// when this is set.
-    pub local: Option<LocalId>,
     pub operator_span: TextRange,
     pub associativity: Associativity,
     pub precedence: u32,

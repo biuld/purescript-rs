@@ -103,7 +103,9 @@ fn function_parameters_become_nested_lambdas_and_names_stay_unresolved() {
         panic!("expected the source operator chain to remain unresolved");
     };
     assert_eq!(operators.len(), 1);
-    assert_eq!(operators[0].name.text, "+");
+    assert!(
+        matches!(&operators[0], crate::ValueOperator::Alias(operator) if operator.name.text == "+")
+    );
     assert!(matches!(&operands[0].kind, ExprKind::Name(name) if name.text == "x"));
     assert!(matches!(&operands[1].kind, ExprKind::Name(name) if name.text == "y"));
 }

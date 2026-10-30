@@ -18,7 +18,7 @@ mod type_decl;
 pub use export::{ExportList, ExportRef, TypeMembers};
 pub use expr::{
     Binder, CaseBranch, Declaration, Expr, ExprKind, Guard, GuardedExpr, Pattern, PatternKind,
-    RecordPatternMode, RecordUpdateField, RecordUpdateValue,
+    RecordPatternMode, RecordUpdateField, RecordUpdateValue, ValueOperator,
 };
 pub use fixity::{Associativity, FixityDeclaration, FixityNamespace, Operator, SectionSide};
 pub use import::{Import, ImportList, ImportRef};
@@ -226,17 +226,15 @@ fn lower_expr_inner(expression: cst::Expr) -> Result<Expr, LowerError> {
             Box::new(lower_expr(*function)?),
             Box::new(lower_expr(*argument)?),
         ),
-        CstExprKind::Operator {
-            operator,
-            left,
-            right,
-        } => return expr::lower_operator_chain(operator, *left, *right, span),
+        kind @ (CstExprKind::Operator { .. } | CstExprKind::Backtick { .. }) => {
+            return expr::lower_operator_chain(cst::Expr { kind, span });
+        }
         CstExprKind::OperatorSection {
             operator,
             operand,
             side,
         } => ExprKind::OperatorSection {
-            operator: lower_name(operator),
+            operator: expr::lower_value_operator(operator)?,
             operand: Box::new(lower_expr(*operand)?),
             side: match side {
                 cst::OperatorSectionSide::Left => SectionSide::Left,

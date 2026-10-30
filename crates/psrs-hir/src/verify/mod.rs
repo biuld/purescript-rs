@@ -106,19 +106,13 @@ fn verify_expr_inner(
                 });
             }
             for operator in operators {
-                if let Some(local) = operator.local {
-                    if !visible_locals.contains(&local) {
-                        errors.push(VerifyError {
-                            span: operator.operator_span,
-                            message: "backticked operator is not in scope",
-                        });
-                    }
-                } else if !globals.contains(&operator.symbol) {
-                    errors.push(VerifyError {
-                        span: operator.operator_span,
-                        message: "operator symbol is not declared in the module or intrinsic set",
-                    });
-                }
+                verify_expr(
+                    &operator.function,
+                    globals,
+                    visible_locals,
+                    declared_locals,
+                    errors,
+                );
             }
             for operand in operands {
                 verify_expr(operand, globals, visible_locals, declared_locals, errors);
@@ -130,19 +124,13 @@ fn verify_expr_inner(
             binder,
             ..
         } => {
-            if let Some(local) = operator.local {
-                if !visible_locals.contains(&local) {
-                    errors.push(VerifyError {
-                        span: operator.operator_span,
-                        message: "backticked operator is not in scope",
-                    });
-                }
-            } else if !globals.contains(&operator.symbol) {
-                errors.push(VerifyError {
-                    span: operator.operator_span,
-                    message: "operator symbol is not declared in the module or intrinsic set",
-                });
-            }
+            verify_expr(
+                &operator.function,
+                globals,
+                visible_locals,
+                declared_locals,
+                errors,
+            );
             if !declared_locals.insert(binder.id) {
                 errors.push(VerifyError {
                     span: binder.span,

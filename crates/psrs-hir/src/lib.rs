@@ -19,7 +19,8 @@ pub use compiler_interface::{
 };
 pub use expr::{
     CaseBranch, CaseBranchCoverage, Declaration, Expr, ExprKind, Guard, GuardedExpr, LocalBinder,
-    LocalBinding, Pattern, PatternKind, RecordPatternMode, ResolvedOperator, SectionSide,
+    LocalBinding, Pattern, PatternKind, RecordPatternMode, ResolvedOperator, ResolvedValueOperator,
+    SectionSide,
 };
 pub use module::{
     Associativity, ExportList, ExportedInstance, ExportedOperator, ExportedSymbol, ExportedType,

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod applied_backtick;
 mod coercion;
 mod conflict_diagnostics;
 mod deriving;

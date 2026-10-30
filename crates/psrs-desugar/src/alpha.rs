@@ -138,14 +138,24 @@ fn collect_expr_ids(expression: &Expr, ids: &mut HashSet<LocalId>) {
             collect_expr_ids(function, ids);
             collect_expr_ids(expression, ids);
         }
-        ExprKind::OperatorChain { operands, .. } => {
+        ExprKind::OperatorChain {
+            operands,
+            operators,
+        } => {
             for operand in operands {
                 collect_expr_ids(operand, ids);
             }
+            for operator in operators {
+                collect_expr_ids(&operator.function, ids);
+            }
         }
         ExprKind::OperatorSection {
-            operand, binder, ..
+            operator,
+            operand,
+            binder,
+            ..
         } => {
+            collect_expr_ids(&operator.function, ids);
             ids.insert(binder.id);
             collect_expr_ids(operand, ids);
         }
@@ -294,7 +304,13 @@ fn rename_expr(expression: Expr, mapping: &HashMap<LocalId, LocalId>) -> Expr {
                 .into_iter()
                 .map(|operand| rename_expr(operand, mapping))
                 .collect(),
-            operators,
+            operators: operators
+                .into_iter()
+                .map(|mut operator| {
+                    operator.function = Box::new(rename_expr(*operator.function, mapping));
+                    operator
+                })
+                .collect(),
         },
         ExprKind::OperatorSection {
             operator,
@@ -302,7 +318,10 @@ fn rename_expr(expression: Expr, mapping: &HashMap<LocalId, LocalId>) -> Expr {
             binder,
             side,
         } => ExprKind::OperatorSection {
-            operator,
+            operator: hir::ResolvedValueOperator {
+                function: Box::new(rename_expr(*operator.function, mapping)),
+                ..operator
+            },
             operand: Box::new(rename_expr(*operand, mapping)),
             binder: rename_binder(binder, mapping),
             side,

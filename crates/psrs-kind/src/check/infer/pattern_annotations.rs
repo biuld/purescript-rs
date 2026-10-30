@@ -199,13 +199,22 @@ impl Checker<'_> {
                 self.check_expression_annotations(function, bound);
                 self.check_expression_annotations(expression, bound);
             }
-            ExprKind::OperatorChain { operands, .. } => {
+            ExprKind::OperatorChain {
+                operands,
+                operators,
+            } => {
                 for operand in operands {
                     self.check_expression_annotations(operand, bound);
                 }
+                for operator in operators {
+                    self.check_expression_annotations(&operator.function, bound);
+                }
             }
-            ExprKind::OperatorSection { operand, .. } => {
-                self.check_expression_annotations(operand, bound)
+            ExprKind::OperatorSection {
+                operator, operand, ..
+            } => {
+                self.check_expression_annotations(&operator.function, bound);
+                self.check_expression_annotations(operand, bound);
             }
             ExprKind::Lambda { body, .. } => self.check_expression_annotations(body, bound),
             ExprKind::Let { bindings, body } => {

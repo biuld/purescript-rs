@@ -63,30 +63,55 @@ impl<'a> Parser<'a> {
         // parenthesized negative expressions. A section hole is an immediate
         // operand of this parenthesized operator, so `(_ + 2 * 3)` is a
         // section and `(_ * 4 + 1)` is not.
-        let first = self.parse_expression_impl(0, true, true)?;
-        if let ExprKind::Operator {
-            operator,
-            left,
-            right,
-        } = &first.kind
-            && (matches!(&right.kind, ExprKind::Name(name) if name.text == "_")
-                || matches!(&left.kind, ExprKind::Name(name) if name.text == "_"))
-        {
-            let (operand, side) = if matches!(&right.kind, ExprKind::Name(name) if name.text == "_")
-            {
-                (left.clone(), OperatorSectionSide::Left)
-            } else {
-                (right.clone(), OperatorSectionSide::Right)
+        let first = self.parse_expression_impl(0, true, true, true)?;
+        let side = match &first.kind {
+            ExprKind::Operator { left, right, .. } | ExprKind::Backtick { left, right, .. } => {
+                if matches!(&right.kind, ExprKind::Name(name) if name.text == "_") {
+                    Some(OperatorSectionSide::Left)
+                } else if matches!(&left.kind, ExprKind::Name(name) if name.text == "_") {
+                    Some(OperatorSectionSide::Right)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        if let Some(side) = side {
+            let (operator, left, right) = match first.kind {
+                ExprKind::Operator {
+                    operator,
+                    left,
+                    right,
+                } => (psrs_cst::ValueOperator::Alias(operator), left, right),
+                ExprKind::Backtick {
+                    left,
+                    open_backtick_span,
+                    function,
+                    close_backtick_span,
+                    right,
+                } => (
+                    psrs_cst::ValueOperator::Backtick {
+                        open_backtick_span,
+                        function,
+                        close_backtick_span,
+                    },
+                    left,
+                    right,
+                ),
+                _ => unreachable!("only an immediate infix operand is a section hole"),
+            };
+            let operand = match side {
+                OperatorSectionSide::Left => left,
+                OperatorSectionSide::Right => right,
             };
             let close_paren_span = self.consume_raw(RawTokenKind::RParen)?.span;
-            let span = TextRange::new(open_paren_span.start, close_paren_span.end);
             return Ok(Expr {
                 kind: ExprKind::OperatorSection {
-                    operator: operator.clone(),
+                    operator,
                     operand,
                     side,
                 },
-                span,
+                span: TextRange::new(open_paren_span.start, close_paren_span.end),
             });
         }
         if self.at_raw(&RawTokenKind::Comma) {

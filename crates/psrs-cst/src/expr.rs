@@ -57,8 +57,15 @@ pub enum ExprKind {
         left: Box<Expr>,
         right: Box<Expr>,
     },
+    Backtick {
+        left: Box<Expr>,
+        open_backtick_span: TextRange,
+        function: Box<Expr>,
+        close_backtick_span: TextRange,
+        right: Box<Expr>,
+    },
     OperatorSection {
-        operator: CstName,
+        operator: ValueOperator,
         operand: Box<Expr>,
         side: OperatorSectionSide,
     },
@@ -113,6 +120,18 @@ pub enum ExprKind {
         open_paren_span: TextRange,
         items: Vec<Expr>,
         close_paren_span: TextRange,
+    },
+}
+
+/// Concrete operator syntax retained by a section whose missing operand is
+/// represented by the section side rather than a successful source value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ValueOperator {
+    Alias(CstName),
+    Backtick {
+        open_backtick_span: TextRange,
+        function: Box<Expr>,
+        close_backtick_span: TextRange,
     },
 }
 

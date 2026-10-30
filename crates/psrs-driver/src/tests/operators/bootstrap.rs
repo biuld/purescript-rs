@@ -17,12 +17,16 @@ fn bootstrap_identifier_backticks_and_remainder_keep_their_own_fixities() {
     else {
         panic!("the outer remainder must retain its operator record");
     };
-    assert_eq!(operators[0].symbol, psrs_hir::Intrinsic::IntRem.symbol());
+    assert!(
+        matches!(operators[0].function.kind, ExprKind::Global(symbol) if symbol == psrs_hir::Intrinsic::IntRem.symbol())
+    );
     assert_eq!(operators[0].precedence, 5);
     let ExprKind::OperatorChain { operators, .. } = &operands[0].kind else {
         panic!("the grouped operand must retain the inner operator chain");
     };
-    assert_eq!(operators[0].symbol, psrs_hir::Intrinsic::IntAdd.symbol());
+    assert!(
+        matches!(operators[0].function.kind, ExprKind::Global(symbol) if symbol == psrs_hir::Intrinsic::IntAdd.symbol())
+    );
     assert_eq!(operators[0].precedence, 10);
     assert_eq!(operators[1].precedence, 9);
     assert_eq!(operators[1].associativity, psrs_hir::Associativity::Right);

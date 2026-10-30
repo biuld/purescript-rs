@@ -129,6 +129,44 @@ Rejected alternatives: desugaring operators in P2 cannot respect imported
 fixities; waiting until MIR would discard useful source types and spans; and
 duplicating a scrutinee in each equation can duplicate effectful calls.
 
+## Backtick function expressions
+
+CST retains one backtick syntax form for both named and compound functions,
+including both delimiter ranges, the function expression and the two operands.
+It does not turn that syntax into applications. P2 explicitly flattens source
+operator chains into unresolved AST operands and value operators. A symbolic
+alias retains its unresolved name; a backtick operator retains its full
+unresolved function expression. Parenthesized chains and the expression inside
+a backtick are independent groups.
+
+P3 resolves the complete function with ordinary local, imported and qualified
+name rules. A resolved value operator carries that expression and its fixity;
+there is no unused global ID standing in for a local or compound function.
+Symbolic aliases receive declaration fixity, while backtick functions have
+syntax-defined precedence above symbolic aliases and associate to the left.
+Pattern and type operators keep their separate named-head contracts.
+
+Operator sections use the same symbolic-or-backtick function model. A section
+hole is recognized only as an immediate operand of its parenthesized infix
+form; it is converted to a fresh binder without resolving `_` as a value.
+Constructor, local and compound backtick functions therefore keep the same
+scope and application contract in both full applications and sections.
+
+P4 uses the shared chain reassociation and lowers a value operator to
+`function left right`, preserving any application already inside `function`.
+This enters the ordinary application/evaluation-order contract; it does not
+move the left operand into function position. Scope, annotation, dependency
+and fresh-local visitors traverse the function just as they traverse operands.
+The HIR verifier checks its references and nested binders, and normalized HIR
+rejects a surviving chain, including chains inside a function expression.
+
+The parser's backtick-content context allows the native infix-function grammar
+without admitting a bare top-level type ascription. Parenthesized annotations
+and visible type applications retain their ordinary syntax and checking.
+Bare `if`, `let` and lambda observations reject where native parsing rejects;
+their parenthesized forms remain expressions. These are grammar/scoping rules,
+not a keyword ban on expressions inside parentheses.
+
 ## Algorithms
 
 ```text

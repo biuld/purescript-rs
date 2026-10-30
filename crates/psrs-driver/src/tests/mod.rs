@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 static WASM_ARTIFACT_COUNTER: AtomicU32 = AtomicU32::new(0);
 
+mod applied_backtick;
 mod assertions;
 mod closure_protocol;
 mod coercion;

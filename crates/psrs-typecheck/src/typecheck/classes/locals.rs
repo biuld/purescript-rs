@@ -63,14 +63,24 @@ fn scan_expr(expression: &hir::Expr, max: &mut Option<u32>) {
             scan_expr(function, max);
             scan_expr(expression, max);
         }
-        hir::ExprKind::OperatorChain { operands, .. } => {
+        hir::ExprKind::OperatorChain {
+            operands,
+            operators,
+        } => {
             for operand in operands {
                 scan_expr(operand, max);
             }
+            for operator in operators {
+                scan_expr(&operator.function, max);
+            }
         }
         hir::ExprKind::OperatorSection {
-            operand, binder, ..
+            operator,
+            operand,
+            binder,
+            ..
         } => {
+            scan_expr(&operator.function, max);
             note_local(binder.id, max);
             scan_expr(operand, max);
         }

@@ -6,7 +6,8 @@ use std::collections::HashSet;
 mod chain;
 mod guards;
 mod records;
-pub(super) use chain::lower_operator_chain;
+pub use chain::ValueOperator;
+pub(super) use chain::{lower_operator_chain, lower_value_operator};
 pub use guards::{Guard, GuardedExpr};
 pub(super) use guards::{
     lower_case_patterns, lower_case_scrutinees, lower_guard, lower_guarded_rhs, lower_if,
@@ -83,10 +84,10 @@ pub enum ExprKind {
     },
     OperatorChain {
         operands: Vec<Expr>,
-        operators: Vec<super::Operator>,
+        operators: Vec<ValueOperator>,
     },
     OperatorSection {
-        operator: Name,
+        operator: ValueOperator,
         operand: Box<Expr>,
         side: super::SectionSide,
     },
