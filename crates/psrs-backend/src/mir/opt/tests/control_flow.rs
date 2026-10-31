@@ -1,6 +1,72 @@
 use super::*;
 
 #[test]
+fn scalar_facts_remain_scoped_to_each_function() {
+    let functions = [true, false]
+        .into_iter()
+        .enumerate()
+        .map(|(index, flag)| Function {
+            id: FunctionId(index as u32),
+            symbol: SymbolId::new(ModuleId(0), index as u32),
+            name: format!("branch_{index}"),
+            parameters: Vec::new(),
+            values: vec![value(0, ValueType::Boolean)],
+            entry: BlockId(0),
+            blocks: vec![
+                BasicBlock {
+                    id: BlockId(0),
+                    parameters: Vec::new(),
+                    instructions: vec![Instruction::Constant {
+                        destination: ValueId(0),
+                        value: i32::from(flag),
+                        span: span(),
+                    }],
+                    terminator: Some(Terminator::Branch {
+                        condition: ValueId(0),
+                        then_block: BlockId(1),
+                        else_block: BlockId(2),
+                        span: span(),
+                    }),
+                },
+                BasicBlock {
+                    id: BlockId(1),
+                    parameters: Vec::new(),
+                    instructions: Vec::new(),
+                    terminator: Some(Terminator::Return {
+                        value: ValueId(0),
+                        span: span(),
+                    }),
+                },
+                BasicBlock {
+                    id: BlockId(2),
+                    parameters: Vec::new(),
+                    instructions: Vec::new(),
+                    terminator: Some(Terminator::Return {
+                        value: ValueId(0),
+                        span: span(),
+                    }),
+                },
+            ],
+            result: ValueId(0),
+            result_type: ValueType::Boolean,
+            frame_weight: 0,
+            span: span(),
+        })
+        .collect();
+    let mut input = module(functions, Vec::new(), SymbolId::new(ModuleId(0), 0));
+    input.entry = None;
+    let output = optimize(input, TargetCapabilities::default()).unwrap();
+    assert_eq!(output.functions.len(), 2);
+    for (function, expected) in output.functions.iter().zip([BlockId(1), BlockId(2)]) {
+        assert_eq!(function.blocks.len(), 2);
+        assert!(matches!(
+            function.blocks[0].terminator,
+            Some(Terminator::Jump { target, .. }) if target == expected
+        ));
+    }
+}
+
+#[test]
 fn folds_branch_merges_prunes_blocks_and_projects_imports() {
     let entry = SymbolId::new(ModuleId(0), 0);
     let import = SymbolId::new(ModuleId(1), 0);

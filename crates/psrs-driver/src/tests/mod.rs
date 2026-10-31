@@ -23,6 +23,7 @@ mod foldable;
 mod functor;
 mod generic_newtypes;
 mod guard_coverage;
+mod guard_helpers;
 mod intrinsic_contracts;
 mod let_constraints;
 mod library_foreign;

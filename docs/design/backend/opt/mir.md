@@ -66,6 +66,14 @@ The constant lattice starts function parameters and unsupported definitions as
 incoming jump supplies the same known scalar. Cycles with unresolved inputs
 remain `Unknown`, so the pass never guesses a loop value.
 
+The scalar-analysis owner publishes immutable facts for one borrowed function.
+Branch and switch simplification share those facts while collecting a batch
+of rewrites from the unchanged function. The facts leave scope before applying
+the rewrites; a later iteration computes new facts after CFG changes. Functions
+whose selectors need no analysis do not force it. This preserves the same
+lattice and unwind-edge rules without repeating whole-function analysis for
+each selector.
+
 ## Design
 
 The P10 optimizer runs after P9 has planned the type table and lowered CC to

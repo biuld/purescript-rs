@@ -40,7 +40,7 @@ differential execution where behavior is observable.
 | OPT-06 | P7 specialization is bounded, deduplicated, retains the generic declaration, and falls back on unresolved or cross-module calls. | Distinct/nested instances, dedup, generic fallback, cross-module, and budget tests. | Verified |
 | OPT-07 | P7 preserves checked types, scopes/IDs, spans, and the validated external binding table, verifying before and after each pass. | Span-preservation assertions and the unchanged binding-validation tests. | Verified |
 | OPT-08 | P10 runs the documented pass order and verifies MIR before and after every enabled pass. | `mir::opt::optimize` verifies around each pass; focused pass tests exercise the driver. | Verified |
-| OPT-09 | P10 constant propagation follows the lattice (loops stay `Unknown`, block parameters constant only when all incoming agree) and does not fold trapping operations. | Total-folding/kept-trap test and branch-merge/loop fixtures. | Verified |
+| OPT-09 | P10 constant propagation follows the lattice (loops stay `Unknown`, block parameters constant only when all incoming agree) and does not fold trapping operations. | Total-folding/kept-trap test and branch-merge/loop fixtures; `scalar_facts_remain_scoped_to_each_function` checks opposite constants with colliding function-local IDs. Scalar facts borrow one immutable function and leave scope before CFG rewrites. | Verified |
 | OPT-10 | P10 terminator simplification and reachability pruning preserve switch shape, trap, and effect order. | Branch/merge fold+prune and switch-selector/successor-preservation tests. | Verified |
 | OPT-11 | P10 bounded inlining clones a single-block callee with fresh IDs, preserving spans, traps, effect order, and the callee result value. | Inline tests plus the copied function-result test. | Verified |
 | OPT-12 | P10 value forwarding and dead pure-instruction elimination treat `Function.result` and effectful operations as live. | Copy-forwarding result test and the kept-trapping-operation test. | Verified |
@@ -280,3 +280,17 @@ strict Clippy passed. The explicit development package matches the package
 used for the earlier three-failure baseline; this is not a claim that the
 uncommitted library contents match `stdlib.lock.json`. The full workspace log
 is `/private/tmp/psrs-three-regressions-workspace.log`.
+
+## Bounded guard compilation follow-up — 2026-10-31
+
+The [guard-helper investigation](../frontend/guard-helper-capture.md) records
+a Phase 5 source stress case. P10 branch/switch simplification now lazily
+shares the scalar owner's facts for one unchanged function's rewrite batch,
+recomputing on the next iteration. The shared MIR CFG solver uses the
+documented reverse-postorder fixed point and predecessor-set intersections.
+All P10 passes and verification boundaries remain enabled. The focused MIR
+and independent path-removal CFG checks pass. Final mandatory-runtime workspace
+validation passes 2544 tests, and the complete frozen 329/340 runtime board
+recovers `BigFunction` under unchanged limits; the linked acceptance record
+retains input, recovery and regression audits.
+This does not establish the broader M8-O compatibility gate.

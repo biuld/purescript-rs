@@ -111,13 +111,18 @@ Every rewrite evaluates source operands in the order defined by the language.
 A failed guard proceeds to the next guard without evaluating that guard's body.
 A generated temporary binds an expression once when duplication would change
 evaluation. The saved scrutinee is bound in an outer `let`, and fallthrough helpers share
-an inner `let` with the case. They refer to outer locals and the saved product
-directly. Helpers exist only for rows after the first guarded row, including the
-final failure continuation. Earlier rows are checked directly as case branches
-and have no unused helper copies: such copies would create additional inferred
-class obligations without the original branch's expected result type.
-Separating the saved value from the helper binding group preserves
-its scope without making that group recursive. Its calls
+enclosing sequence of nonrecursive `let` bindings with the case. A later helper
+is bound outside the earlier helper that captures it. Helpers refer to outer
+locals, the saved product and the next helper directly; they do not receive the
+remaining helper suffix as higher-order parameters, whose inferred types would
+repeat that suffix recursively. Helpers begin with the first guarded row and
+include later rows and the final failure continuation. Root alternatives from
+that row onward call their shared helper, preserving each source body once
+and linking the helper result to the original case's expected type. Earlier
+rows remain direct and have no unused helper copies: unused copies would
+create inferred class obligations disconnected from that expected result.
+Separating the saved value from the nested helper bindings preserves
+its scope without making the helpers recursive. Their calls
 pass an empty token to delay evaluation, rather than passing the product's
 polymorphic fields through a newly inferred helper parameter. Passing one of those locals in as a value
 argument would instantiate a polymorphic scheme once, before the guard body

@@ -239,8 +239,11 @@ from source recursion through such adapters.
 
 ### Dominators
 
-The standard iterative fixed point is used (MIR's verifier already computes
-dominators this way in `mir/verify/function.rs`); a production structurer may use
+The shared MIR CFG owner (`mir/cfg/mod.rs`) computes the standard iterative
+fixed point in reverse postorder. Verification, lifecycle checks and region
+analysis select their normal or unwind-edge view through that owner. Each
+intersection starts with an actual predecessor's set rather than a new copy of
+the universal set. A production structurer may use
 the Cooper–Harvey–Kennedy algorithm, which is near-linear and simpler to
 implement over reverse postorder.
 

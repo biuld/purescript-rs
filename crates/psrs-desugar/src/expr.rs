@@ -181,11 +181,13 @@ impl Desugarer {
         // applies the arguments that determine its constraints. The scrutinee
         // product is captured too: passing it would instantiate polymorphic
         // fields across fallthrough rows. An empty token keeps helpers lazy.
+        // Later helpers are captured from enclosing nonrecursive bindings:
+        // passing the whole suffix creates recursively repeated function types.
         let temp = self.local_binder("case_scrutinee", span);
-        // Only rows after the first guarded row can be entered through a
-        // fallthrough helper. Earlier rows are checked directly at the case's
-        // expected result type, and must not acquire unused inferred copies.
-        let first_helper_row = first_guard + 1;
+        // Rows before the first guard remain direct. Every later source row
+        // calls its shared helper, including the first guarded row, so its
+        // inferred result is linked to the original case's expected type.
+        let first_helper_row = first_guard;
         let helper_binders = (first_helper_row..=branches.len())
             .map(|index| self.local_binder(&format!("guard_fallthrough_{index}"), span))
             .collect::<Vec<_>>();
@@ -197,10 +199,6 @@ impl Desugarer {
         };
 
         for (helper_index, row_index) in (first_helper_row..=branches.len()).enumerate() {
-            let next_functions = helper_binders[helper_index + 1..]
-                .iter()
-                .map(|_| self.local_binder("next_guard", span))
-                .collect::<Vec<_>>();
             let temp_parameter = self.local_binder("guard_token", span);
 
             let body = if row_index == branches.len() {
@@ -215,14 +213,11 @@ impl Desugarer {
                 let mut source = alpha::clone_branch(&branches[row_index], &mut self.fresh);
                 source.coverage = CaseBranchCoverage::Generated;
                 let failure = apply(
-                    self.local_expr(&next_functions[0], span),
-                    next_functions[1..]
-                        .iter()
-                        .map(|binder| self.local_expr(binder, span))
-                        .chain(std::iter::once(Expr {
-                            kind: ExprKind::Record(Vec::new()),
-                            span,
-                        })),
+                    self.local_expr(&helper_binders[helper_index + 1], span),
+                    [Expr {
+                        kind: ExprKind::Record(Vec::new()),
+                        span,
+                    }],
                     span,
                 );
                 let guard_failure = self.clone_expression(&failure);
@@ -244,11 +239,7 @@ impl Desugarer {
                     span,
                 }
             };
-            let parameters = next_functions
-                .into_iter()
-                .chain(std::iter::once(temp_parameter))
-                .collect::<Vec<_>>();
-            let value = wrap_lambdas(parameters, body, span);
+            let value = wrap_lambdas(vec![temp_parameter], body, span);
             bindings.push(LocalBinding {
                 binder: helper_binders[helper_index].clone(),
                 value,
@@ -265,20 +256,15 @@ impl Desugarer {
                 {
                     branch.coverage = CaseBranchCoverage::Source;
                 }
-                if is_guarded_rhs(&branch.value) {
-                    let next_helper = index - first_guard;
-                    let failure = apply(
-                        self.local_expr(&helper_binders[next_helper], branch.span),
-                        helper_binders[next_helper + 1..]
-                            .iter()
-                            .map(|binder| self.local_expr(binder, branch.span))
-                            .chain(std::iter::once(Expr {
-                                kind: ExprKind::Record(Vec::new()),
-                                span: branch.span,
-                            })),
+                if index >= first_helper_row {
+                    branch.value = apply(
+                        self.local_expr(&helper_binders[index - first_helper_row], branch.span),
+                        [Expr {
+                            kind: ExprKind::Record(Vec::new()),
+                            span: branch.span,
+                        }],
                         branch.span,
                     );
-                    branch.value = self.branch_value(branch.value, failure);
                 } else {
                     branch.value = self.expr(branch.value);
                 }
@@ -292,16 +278,19 @@ impl Desugarer {
             },
             span,
         };
+        // Reverse lexical nesting makes each suffix available before a helper
+        // that captures it, without introducing recursive binding groups.
+        let body = bindings.into_iter().fold(body, |body, binding| Expr {
+            kind: ExprKind::Let {
+                bindings: vec![binding],
+                body: Box::new(body),
+            },
+            span,
+        });
         Expr {
             kind: ExprKind::Let {
                 bindings: vec![scrutinee_binding],
-                body: Box::new(Expr {
-                    kind: ExprKind::Let {
-                        bindings,
-                        body: Box::new(body),
-                    },
-                    span,
-                }),
+                body: Box::new(body),
             },
             span,
         }

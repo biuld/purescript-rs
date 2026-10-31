@@ -29,17 +29,33 @@ pub(super) fn propagate(module: &mut Module) -> bool {
     changed
 }
 
-pub(super) fn boolean_constant(function: &Function, value: ValueId) -> Option<bool> {
-    match analyze(function).get(&value).copied().unwrap_or_default() {
-        Fact::Constant(ScalarConstant::Boolean(value)) => Some(value),
-        _ => None,
+/// Immutable facts for one unchanged function. Consumers must recompute them
+/// after rewriting its instructions, block parameters or control-flow edges.
+pub(super) struct ScalarFacts<'a> {
+    _function: &'a Function,
+    values: HashMap<ValueId, Fact>,
+}
+
+impl ScalarFacts<'_> {
+    pub(super) fn boolean(&self, value: ValueId) -> Option<bool> {
+        match self.values.get(&value).copied().unwrap_or_default() {
+            Fact::Constant(ScalarConstant::Boolean(value)) => Some(value),
+            _ => None,
+        }
+    }
+
+    pub(super) fn integer(&self, value: ValueId) -> Option<i32> {
+        match self.values.get(&value).copied().unwrap_or_default() {
+            Fact::Constant(ScalarConstant::I32(value)) => Some(value),
+            _ => None,
+        }
     }
 }
 
-pub(super) fn integer_constant(function: &Function, value: ValueId) -> Option<i32> {
-    match analyze(function).get(&value).copied().unwrap_or_default() {
-        Fact::Constant(ScalarConstant::I32(value)) => Some(value),
-        _ => None,
+pub(super) fn scalar_facts(function: &Function) -> ScalarFacts<'_> {
+    ScalarFacts {
+        _function: function,
+        values: analyze(function),
     }
 }
 
