@@ -105,7 +105,9 @@ impl Context<'_> {
                     );
                 }
             }
-            ExprKind::Integer(_) => self.primitive_shape(expression, TypeConstructor::Int),
+            ExprKind::Integer(_) | ExprKind::SourceInteger(_) => {
+                self.primitive_shape(expression, TypeConstructor::Int)
+            }
             ExprKind::Number(_) => self.primitive_shape(expression, TypeConstructor::Number),
             ExprKind::Boolean(_) => self.primitive_shape(expression, TypeConstructor::Boolean),
             ExprKind::String(_) => self.primitive_shape(expression, TypeConstructor::String),

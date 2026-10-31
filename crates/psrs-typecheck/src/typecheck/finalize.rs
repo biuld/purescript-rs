@@ -32,7 +32,7 @@ impl Checker {
         let kind = match expression.kind {
             InferredExprKind::Local(id) => thir::ExprKind::Local(id),
             InferredExprKind::Global(id) => thir::ExprKind::Global(id),
-            InferredExprKind::Integer(value) => thir::ExprKind::Integer(value),
+            InferredExprKind::Integer(value) => thir::ExprKind::SourceInteger(value),
             InferredExprKind::Number(value) => thir::ExprKind::Number(value),
             InferredExprKind::Boolean(value) => thir::ExprKind::Boolean(value),
             InferredExprKind::String(value) => thir::ExprKind::String(value),
@@ -82,7 +82,7 @@ impl Checker {
                 return None;
             }
             InferredExprKind::Method { method, wanted } => {
-                let evidence = self.wanted_evidence(wanted, interner, generics)?;
+                let evidence = self.wanted_evidence(wanted, expression.span, interner, generics)?;
                 let dictionary_ty = evidence.ty;
                 let evidence = thir::Expr {
                     kind: thir::ExprKind::Evidence(evidence),
@@ -96,7 +96,7 @@ impl Checker {
             }
             InferredExprKind::DictionaryApplication { function, wanted } => {
                 let function = self.finalize_expr(*function, interner, generics)?;
-                let evidence = self.wanted_evidence(wanted, interner, generics)?;
+                let evidence = self.wanted_evidence(wanted, expression.span, interner, generics)?;
                 let dictionary_ty = evidence.ty;
                 let evidence = thir::Expr {
                     kind: thir::ExprKind::Evidence(evidence),
@@ -114,7 +114,7 @@ impl Checker {
                     self.finalize_type(&source, expression.span, interner, generics)?;
                 let target_type =
                     self.finalize_type(&target, expression.span, interner, generics)?;
-                let evidence = self.wanted_evidence(wanted, interner, generics)?;
+                let evidence = self.wanted_evidence(wanted, expression.span, interner, generics)?;
                 let local = LocalId(self.state.next_dictionary_local);
                 self.state.next_dictionary_local += 1;
                 let binder = thir::Binder {
@@ -181,7 +181,7 @@ impl Checker {
                 }
             }
             InferredExprKind::Evidence(wanted) => {
-                let evidence = self.wanted_evidence(wanted, interner, generics)?;
+                let evidence = self.wanted_evidence(wanted, expression.span, interner, generics)?;
                 thir::ExprKind::Evidence(evidence)
             }
             InferredExprKind::Application(function, argument) => {

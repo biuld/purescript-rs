@@ -2,6 +2,8 @@ use std::{fmt, sync::Arc};
 
 mod catalogue;
 pub use catalogue::{SourceCatalogue, SourceLocation};
+mod integer;
+pub use integer::IntegerLiteral;
 
 /// An opaque source-file identity within a compilation. It carries no resolved
 /// declaration or type information. Producers assign it when file-local ranges

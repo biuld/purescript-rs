@@ -377,6 +377,7 @@ fn rejects_integer_literals_outside_i32() {
 
 mod binding_kinds;
 mod foreign_data;
+mod integer_literals;
 mod kind_heads;
 mod rank_n;
 mod rows;

@@ -270,6 +270,7 @@ fn typecheck_resolved_program_with_warnings(
     let mut value_interfaces = HashMap::new();
     let mut instance_interfaces = HashMap::new();
     let mut checked_modules = HashSet::new();
+    let mut checked_definitions = HashMap::new();
     for index in order {
         let Some(module) = slots[index].take() else {
             continue;
@@ -316,6 +317,7 @@ fn typecheck_resolved_program_with_warnings(
                 None,
                 false,
                 psrs_typecheck::TypecheckContext {
+                    checked_definitions: &checked_definitions,
                     known_types: &known_types,
                     known_values: &known_values,
                     imported_instances: &imported_instances,
@@ -330,7 +332,9 @@ fn typecheck_resolved_program_with_warnings(
                 value_interfaces.extend(output.values);
                 instance_interfaces.extend(output.instances);
                 checked_modules.insert(index);
-                typed[index] = Some(output.module);
+                let module = std::sync::Arc::new(output.module);
+                checked_definitions.insert(module.id, module.clone());
+                typed[index] = Some(module);
                 warnings.extend(output.warnings.into_iter().map(|warning| ProgramWarning {
                     source: DiagnosticOrigin::Source(index),
                     diagnostic: coded_diagnostic(
@@ -357,7 +361,15 @@ fn typecheck_resolved_program_with_warnings(
         }
     }
     if errors.is_empty() {
-        Ok((typed.into_iter().flatten().collect(), warnings))
+        drop(checked_definitions);
+        Ok((
+            typed
+                .into_iter()
+                .flatten()
+                .map(std::sync::Arc::unwrap_or_clone)
+                .collect(),
+            warnings,
+        ))
     } else {
         Err(errors)
     }

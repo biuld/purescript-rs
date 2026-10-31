@@ -223,6 +223,7 @@ mod tests {
                 checked_kinds: &psrs_kind::CheckedKindEnv::default(),
                 checked_values: &HashMap::new(),
                 checked_instances: &HashMap::new(),
+                checked_definitions: &HashMap::new(),
             },
         )
     }

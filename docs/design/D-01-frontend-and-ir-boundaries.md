@@ -141,6 +141,22 @@ and type-class constraints have explicit evidence. Patterns and source-level
 constructs may remain here. THIR has no runtime offsets, Wasm indices, or
 calling-convention fields.
 
+P5's internal source-literal form retains an exact mathematical integer as
+`SourceInteger`. Its `Int` type and evidence are verified before literal
+elaboration can select a constant branch or discharge a sign operation.
+Representability is a separate obligation: successful P5 publication requires
+every remaining literal to become a checked i32 `Integer`. The literal owner
+verifies the normalized module again; P6 rejects any residual `SourceInteger`
+instead of inventing a value or deferring the check past global pruning.
+This is a semantic literal conversion, not a runtime layout field on syntax.
+
+The program driver may supply immutable, successfully checked producer modules
+for literal proofs that need a function body and its selected dictionary.
+These term facts remain distinct from imported type interfaces. The literal
+proof follows resolved identities and checked terms, never an untyped source
+body or the spelling of an in-scope reference. Explicit primitive-binding
+contracts remain for P8 to validate even when a literal use is eliminated.
+
 THIR can express a nonreturning computation as `Trap` at a checked context
 type. It does not fabricate a value of that type. The verifier checks type
 references, lexical variable scope and contextual type compatibility; it does

@@ -35,6 +35,44 @@ Inference unknowns have levels, kinds, and substitutions private to P5. Quantifi
 
 Inference state has three owners with distinct lifetimes. The `SemanticEnv` is immutable for the module being checked: imported signatures, visible instances, checked kinds and roles, class and constructor tables, synonyms, and type names. The `InferState` is the mutable solver: substitutions, levels, the kind substitution and the kind of every unknown, wanted constraints, solved evidence, and diagnostics. `Scope` is the lexical chain: globals, locals, givens in scope, rigid variables, and annotation variables. Entering or leaving a scope and speculating over a candidate are operations on those three, with one snapshot and rollback, so a feature cannot save a different subset of fields than its neighbour.
 
+An expression integer has two distinct facts: its checked source type is `Int`,
+and its exact mathematical value may or may not fit the runtime's signed i32.
+Inference retains the mathematical value without truncating it to a host
+integer. Publishing an i32 literal requires an explicit representability check;
+a checked `Int` type alone is insufficient. Source ranges survive that check.
+The shared source-integer parser also serves signed literal patterns, whose
+coverage representation requires their validated i32 value. Expression
+finalization retains `SourceInteger` in provisional THIR. The literal owner
+first verifies every typed term, including dead branches, then discharges
+literal obligations and verifies the result again. Only that result and its
+closed interfaces are published as a successful P5 producer. Core rejects any
+remaining `SourceInteger`, including a bounded one; conversion is explicit.
+
+The designated source sign operation is the canonical `Data.Ring.negate`
+value, or the registry's `IntNeg`. Designation alone grants no rewrite. A
+bounded symbolic proof follows checked producer definitions, lexical value
+aliases and the already-selected dictionary evidence, and must establish
+`IntNeg argument` or `IntSub 0 argument` at the checked `Int -> Int` use type.
+New wrapper lambdas retain their own origin; unrelated same-name values gain
+no rule. Unknown foreign values, casts, writes and possible traps grant no
+proof. The ordinary library implementation remains in use for runtime operands,
+including i32 negation's wrapping behavior. No in-scope name is bypassed.
+
+Closed Boolean proofs may select a branch after its type/evidence checks have
+run. Unused inert local values may disappear after lexical dependency analysis;
+captures and dictionary uses keep their dependencies alive. Every remaining
+mathematical integer is checked with the shared exact conversion before global
+pruning. Ordinary calls cannot erase a wide argument by ignoring it. Producer
+term bodies are separate from imported type assumptions: signatures alone do
+not establish a function's implementation. The symbolic proof is bounded at
+4096 term/evidence steps; an unproved operation leaves its range obligation intact.
+
+An explicit primitive binding is interpreted conditionally on its existing P8
+contract. Literal elaboration preserves all original external tables and
+checked signatures; P8 still validates even unused bindings before ABI erasure.
+The literal pass does not duplicate or discharge that validation. See the
+[integer literal acceptance record](../../../implementation/frontend/integer-literal-range.md).
+
 ## Design
 
 Infer synthesizable expressions and check expressions with expected types. Instantiate `forall` and solve constrained uses through class entailment. When checking a signature or higher-rank argument, skolemize expected quantifiers, perform structural subsumption, and check that skolems do not escape. Function parameter comparison is contravariant and result comparison covariant; record subsumption compares common labels and checks closed-row extras and omissions. Evidence can be inserted at elaboration sites, while comparison under a type constructor cannot invent term-level dictionaries.

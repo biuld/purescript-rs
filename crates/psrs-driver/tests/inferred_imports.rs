@@ -109,6 +109,7 @@ fn publication_excludes_private_values_and_records_available_source_ranges() {
         None,
         false,
         psrs_typecheck::TypecheckContext {
+            checked_definitions: &std::collections::HashMap::new(),
             known_types: &[],
             known_values: &[],
             imported_instances: &[],

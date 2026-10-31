@@ -6,6 +6,7 @@ use psrs_span::TextRange;
 use std::collections::HashSet;
 
 mod expr;
+pub(crate) mod free_locals;
 mod free_type_variables;
 mod polymorphic;
 use expr::verify_expr_scope;

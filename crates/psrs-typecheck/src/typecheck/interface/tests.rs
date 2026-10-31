@@ -24,6 +24,7 @@ fn checker() -> (Checker, hir::Module) {
             checked_kinds: &CheckedKindEnv::default(),
             checked_values: &HashMap::new(),
             checked_instances: &HashMap::new(),
+            checked_definitions: &HashMap::new(),
         },
     );
     (checker, module)
@@ -101,7 +102,7 @@ fn a_producer_cannot_freeze_an_unknown_or_a_binder_without_its_kind() {
             span: module.span,
             scheme,
             value: InferredExpr {
-                kind: InferredExprKind::Integer(0),
+                kind: InferredExprKind::Integer(0.into()),
                 ty,
                 span: module.span,
             },
@@ -262,6 +263,7 @@ fn check_instance_source(text: &str) -> (TypeCheckOutput, Vec<hir::InstanceDecla
             checked_kinds: &kinds,
             checked_values: &HashMap::new(),
             checked_instances: &HashMap::new(),
+            checked_definitions: &HashMap::new(),
         },
     )
     .unwrap();

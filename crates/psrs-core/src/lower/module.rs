@@ -31,6 +31,7 @@ fn scan_expr_locals(expression: &psrs_thir::Expr, max: &mut Option<u32>) {
         psrs_thir::ExprKind::Local(id) => note(*id, max),
         psrs_thir::ExprKind::Global(_)
         | psrs_thir::ExprKind::Integer(_)
+        | psrs_thir::ExprKind::SourceInteger(_)
         | psrs_thir::ExprKind::Number(_)
         | psrs_thir::ExprKind::Boolean(_)
         | psrs_thir::ExprKind::String(_)

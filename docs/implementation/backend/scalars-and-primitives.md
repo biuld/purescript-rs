@@ -27,6 +27,15 @@ present-tense rules remain authoritative beyond the matrix. Source operator
 syntax/type checking belongs to the frontend, but this topic must accept all
 valid typed primitive inputs and report unsupported ones accurately.
 
+Source-literal representability has separate frontend acceptance:
+[IR-01..IR-07](../frontend/integer-literal-range.md) preserves exact source
+integers until checked sign elaboration and i32 conversion. The 2026-11-01
+full frozen board recovers unchanged `NegativeIntInRange.purs` at 330/340;
+value-sensitive source fixtures also execute minimum-Int matching and runtime
+negation/wrapping under required Wasmtime and pinned native Prelude/Node.
+Runtime scalar layouts and P8 primitive-binding contracts are unchanged.
+This does not establish the complete remaining BE-04 source coverage.
+
 ## Acceptance matrix
 
 States are **Unverified**, **In progress**, **Blocked**, and **Verified**.

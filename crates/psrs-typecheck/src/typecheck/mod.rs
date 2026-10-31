@@ -41,6 +41,10 @@ pub struct TypeCheckOutput {
 /// Program-wide semantic inputs needed when checking a module.
 #[derive(Clone, Copy)]
 pub struct TypecheckContext<'a> {
+    /// Successfully verified producer modules, retaining term and dictionary
+    /// evidence for source-literal elaboration. Signatures alone grant no
+    /// compile-time fact about a value's implementation.
+    pub checked_definitions: &'a HashMap<hir::ModuleId, std::sync::Arc<thir::Module>>,
     pub known_types: &'a [hir::TypeDeclaration],
     /// Every value declaration in the resolved program, used to pin the core
     /// library values a deriving rule names (`mempty`, `append`, `identity`,

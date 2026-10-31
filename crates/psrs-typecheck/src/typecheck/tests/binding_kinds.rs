@@ -56,6 +56,7 @@ fn typecheck_program(source: &str) -> Result<psrs_thir::Module, Vec<TypeCheckErr
             checked_kinds: &checked_kinds,
             checked_values: &HashMap::new(),
             checked_instances: &HashMap::new(),
+            checked_definitions: &HashMap::new(),
         },
     )
 }
@@ -74,6 +75,7 @@ fn checker() -> Checker {
             checked_kinds: &psrs_kind::CheckedKindEnv::default(),
             checked_values: &HashMap::new(),
             checked_instances: &HashMap::new(),
+            checked_definitions: &HashMap::new(),
         },
     )
 }

@@ -381,6 +381,7 @@ mod tests {
                 checked_kinds: &CheckedKindEnv::default(),
                 checked_values: &HashMap::new(),
                 checked_instances: &HashMap::new(),
+                checked_definitions: &HashMap::new(),
             },
         );
         let InferType::Variable(variable) = checker.fresh() else {

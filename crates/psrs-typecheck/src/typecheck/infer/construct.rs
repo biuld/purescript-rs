@@ -7,6 +7,7 @@ impl Checker {
         context: TypecheckContext<'_>,
     ) -> Self {
         let TypecheckContext {
+            checked_definitions: _,
             known_types,
             known_values,
             imported_instances,

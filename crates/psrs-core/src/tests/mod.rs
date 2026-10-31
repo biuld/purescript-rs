@@ -6,6 +6,7 @@ mod control;
 mod deep_expr;
 mod external_types;
 mod instantiation;
+mod integer_literals;
 mod link;
 mod patterns;
 mod rank_n;

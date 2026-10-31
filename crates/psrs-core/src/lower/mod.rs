@@ -121,6 +121,12 @@ fn lower_expr_inner(
             }
         }
         TypedExprKind::Integer(value) => ExprKind::Integer(value),
+        TypedExprKind::SourceInteger(_) => {
+            return Err(LowerError {
+                span,
+                message: "source integer literal reached Core before literal elaboration",
+            });
+        }
         TypedExprKind::Number(value) => ExprKind::Number(value),
         TypedExprKind::Boolean(value) => ExprKind::Boolean(value),
         TypedExprKind::String(value) => ExprKind::String(value),

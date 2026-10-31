@@ -129,6 +129,7 @@ pub fn check_program_types_lenient_with_warnings(
 
     let mut value_interfaces = HashMap::new();
     let mut instance_interfaces = HashMap::new();
+    let mut checked_definitions = HashMap::new();
     let mut checked = HashSet::new();
     let mut slots = module_table(&resolved, None, |module| Some(module.clone()));
     for source in typecheck_order(&dependencies) {
@@ -176,6 +177,7 @@ pub fn check_program_types_lenient_with_warnings(
                 None,
                 false,
                 psrs_typecheck::TypecheckContext {
+                    checked_definitions: &checked_definitions,
                     known_types: &known_types,
                     known_values: &known_values,
                     imported_instances: &imported_instances,
@@ -185,12 +187,7 @@ pub fn check_program_types_lenient_with_warnings(
                     checked_instances: &checked_instances,
                 },
             );
-        if let Ok(output) = &check {
-            value_interfaces.extend(output.values.clone());
-            instance_interfaces.extend(output.instances.clone());
-            checked.insert(source);
-        }
-        if let Err(module_errors) = check {
+        if let Err(module_errors) = check.as_ref() {
             for error in module_errors {
                 errors.push(ProgramDiagnostic {
                     source: DiagnosticOrigin::Source(source),
@@ -202,6 +199,12 @@ pub fn check_program_types_lenient_with_warnings(
                     ),
                 });
             }
+        }
+        if let Ok(output) = check {
+            value_interfaces.extend(output.values);
+            instance_interfaces.extend(output.instances);
+            checked.insert(source);
+            checked_definitions.insert(output.module.id, std::sync::Arc::new(output.module));
         }
     }
     if errors.is_empty() {

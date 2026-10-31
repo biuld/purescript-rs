@@ -108,7 +108,7 @@ impl Checker {
                     value: InferredExpr {
                         kind: InferredExprKind::Case {
                             scrutinee: Box::new(InferredExpr {
-                                kind: InferredExprKind::Integer(0),
+                                kind: InferredExprKind::Integer(0.into()),
                                 ty: InferType::Constructor(TypeConstructor::Int),
                                 span,
                             }),

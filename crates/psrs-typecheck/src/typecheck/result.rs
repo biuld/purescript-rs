@@ -44,7 +44,9 @@ pub(super) struct InferredExpr {
 pub(super) enum InferredExprKind {
     Local(LocalId),
     Global(SymbolId),
-    Integer(i32),
+    /// A source mathematical integer, before the representability check that
+    /// permits finalization to THIR's signed runtime literal.
+    Integer(psrs_span::IntegerLiteral),
     Number(String),
     Boolean(bool),
     String(String),
