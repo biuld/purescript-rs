@@ -38,8 +38,13 @@ impl Desugarer {
     fn expr_inner(&mut self, expression: Expr) -> Expr {
         let span = expression.span;
         let kind = match expression.kind {
-            ExprKind::OperatorChain { .. } | ExprKind::OperatorSection { .. } => {
-                unreachable!("P4 fixity normalization runs before guard and case lowering")
+            ExprKind::OperatorChain { .. }
+            | ExprKind::OperatorSection { .. }
+            | ExprKind::Do { .. }
+            | ExprKind::Ado(_) => {
+                unreachable!(
+                    "P4 operator and sequencing normalization runs before guard and case lowering"
+                )
             }
             ExprKind::Operator {
                 operator,

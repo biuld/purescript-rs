@@ -50,15 +50,15 @@ what remains in each layer.
 | Gate | Measured | Scope |
 | --- | --- | --- |
 | L0/L1 lexing, layout, parsing | 904/908 | non-FFI `layout`, `passing`, `failing`, `warning` files; the four differences are recorded DEC-16 intentional differences |
-| L2 resolution | 76/76 failing, 409/413 passing | official `errorCode`s; `IncorrectAnonymousArgument` 4/4; four passing files stop at P0 lex; no harness blockers; release remeasurement 2026-10-29 after common scope integration |
-| L3 kinds | 50/50 failing | official kind `errorCode`s; `QuantificationCheckFailureInKind` 1/1; `QuantificationCheckFailureInType` 1/1; `KindsDoNotUnify` 24/24; reconfirmed 2026-10-29 |
-| L4 types | 65/65 failing | official `errorCode`s; `TypesDoNotUnify` 41/41; `HoleInferredType` 10/10; `IncorrectConstructorArity` 3/3; `PropertyIsMissing` 2/2; `AdditionalProperty` 1/1; reconfirmed 2026-10-29 |
-| L5 classes | 101/101 failing | official `errorCode`s; `NoInstanceFound` 53/53; `PossiblyInfiniteCoercibleInstance` 1/1; `CannotDeriveNewtypeForData` 1/1; reconfirmed 2026-10-29 |
-| L6/M7 runtime | 330/340 programs | all exit 0; 10 do not agree: 4 P5 typecheck, 3 P5 kinds, 2 P0 lex and one assertion trap. All 365 roots, 74 support sources and 25 unchanged FFI exclusions are accounted for. The 2026-11-01 full frozen measurement recovers `NegativeIntInRange` against 329/340 with no loss or changed residual failure observations. Compiler, guest and stack limits, corpus and locked library are unchanged. Four workers complete in 1739.039 seconds; `BigFunction` retains its original compiler-only 8 GiB / 90-second bound. See [integer-literal acceptance](docs/implementation/frontend/integer-literal-range.md) and [D-04](docs/design/D-04-suite-roadmap.md). |
+| L2 resolution | 78/78 failing, 409/413 passing | official `errorCode`s; `CannotUseBindWithDo` 2/2 is newly tracked; four passing files stop at P0 lex; no harness blockers; frozen release remeasurement 2026-11-02; see [qualified sequencing](docs/implementation/frontend/qualified-sequencing.md) |
+| L3 kinds | 50/50 failing | official kind `errorCode`s; `QuantificationCheckFailureInKind` 1/1; `QuantificationCheckFailureInType` 1/1; `KindsDoNotUnify` 24/24; reconfirmed 2026-11-02 |
+| L4 types | 65/65 failing | official `errorCode`s; `TypesDoNotUnify` 41/41; `HoleInferredType` 10/10; `IncorrectConstructorArity` 3/3; `PropertyIsMissing` 2/2; `AdditionalProperty` 1/1; reconfirmed 2026-11-02 |
+| L5 classes | 101/101 failing | official `errorCode`s; `NoInstanceFound` 53/53; `PossiblyInfiniteCoercibleInstance` 1/1; `CannotDeriveNewtypeForData` 1/1; reconfirmed 2026-11-02 |
+| L6/M7 runtime | 332/340 programs | all exit 0; eight do not agree: 2 P5 typecheck, 3 P5 kinds, 2 P0 lex and one assertion trap. All 365 roots, 74 support sources and 25 unchanged FFI exclusions are accounted for. The 2026-11-02 full frozen measurement recovers `QualifiedDo` and `QualifiedAdo` against 330/340 with no loss or changed residual failure observations. Compiler, guest and stack limits, corpus and locked library are unchanged. Four workers complete in 1741.172 seconds; `BigFunction` retains its original compiler-only 8 GiB / 90-second bound. See [qualified-sequencing acceptance](docs/implementation/frontend/qualified-sequencing.md) and [D-04](docs/design/D-04-suite-roadmap.md). |
 | M8 warnings, optimization | not measured | no scoreboard exists |
 
 Frontend counts use source files; runtime counts use program roots with their
-support sources. The 2026-11-01 runtime remeasurement uses the release harness
+support sources. The 2026-11-02 runtime remeasurement uses the release harness
 and records completion, not agreement with upstream output goldens. Its program
 denominator is not directly comparable with the earlier per-file totals.
 

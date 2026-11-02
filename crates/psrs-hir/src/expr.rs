@@ -54,6 +54,14 @@ pub enum ExprKind {
         field: String,
     },
     Application(Box<Expr>, Box<Expr>),
+    /// A resolved sequencing step; P4 constructs the ordinary calls.
+    Do {
+        function: Box<Expr>,
+        value: Box<Expr>,
+        continuation: Box<Expr>,
+    },
+    /// Applicative operations and independent argument scopes, eliminated by P4.
+    Ado(Box<crate::Ado>),
     /// A type ascription `e :: T`, with the written type already resolved. The
     /// checker elaborates it and keeps the expression with its checked type, so
     /// the node does not survive into Typed Core.

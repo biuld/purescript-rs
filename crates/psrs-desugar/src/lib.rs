@@ -20,6 +20,7 @@ impl From<hir::VerifyError> for DesugarError {
 mod alpha;
 mod case_helpers;
 mod constant_truth;
+mod do_notation;
 mod expr;
 mod fixity;
 mod guards;
@@ -134,6 +135,16 @@ fn desugar_expr_inner(expression: Expr) -> Expr {
             };
             ExprKind::Application(Box::new(partial_application), Box::new(right))
         }
+        ExprKind::Do {
+            function,
+            value,
+            continuation,
+        } => {
+            let partial =
+                do_notation::application(desugar_expr(*function), desugar_expr(*value), span);
+            return do_notation::application(partial, desugar_expr(*continuation), span);
+        }
+        ExprKind::Ado(plan) => return do_notation::ado((*plan).map(desugar_expr), span),
         ExprKind::Negate {
             function,
             expression,

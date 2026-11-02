@@ -77,8 +77,33 @@ resolved operator to the saved operand and the new parameter in source order.
 For unary minus, P3 has already resolved `negate` as either a local or global
 value; P4 emits an application of that reference to the operand. Other
 syntactic operators expand to applications of their resolved identity. P4
-lowers `do` to `bind`/`pure` applications and `ado` to its applicative form
-using the resolved library identities, never matching a name's spelling.
+lowers nonterminal `do` steps to `bind`/`discard` applications and `ado` to
+its applicative form using resolved library identities. A terminal `do` value
+is retained directly; the compiler does not insert `pure`.
+P2 retains the source qualifier and scoped sequencing structure without
+constructing library calls. A do step contains its value and a normalized
+continuation; ordinary lambda/let/case operations own its binding scopes.
+An ado contains an abstraction over its source binders and independent
+arguments resolved outside that abstraction. P3 resolves the required implicit
+operations with ordinary local, qualified and imported-name rules: do steps
+use bind or discard, an empty ado requires only pure, a singleton requires only
+map, and subsequent arguments require apply. The HIR applicative form stores
+an explicit pure case or map head with apply/argument pairs; unused operations
+are absent by construction. P4 alone folds these resolved forms into calls,
+preserving evaluation order and source origins. The common HIR visitor and
+mapper include every operation and argument for verification, alpha conversion,
+annotation collection and dependency analysis.
+
+The parser retains the module prefix and dot of a qualified do/ado keyword.
+A record label after a projection dot, including a label spelled do or ado,
+does not start a block. Only a contiguous proper module path can qualify such
+a keyword; lexical keyword-label classification is shared with record parsing.
+P2 checks the contextual source restriction CannotUseBindWithDo on do-bind
+pattern names and named do-let value declarations, before implicit operation
+lookup. It uses the common pattern binding-name traversal; ordinary outer
+lexical operators, do-let pattern declarations and ado binder names retain
+their separate source rules.
+
 If one unparenthesized chain uses operators of the same precedence with mixed
 associativity, or repeats non-associative operators at that precedence, P4
 reports the ambiguity at an operator span and requires parentheses. Parentheses

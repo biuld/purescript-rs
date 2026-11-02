@@ -1,9 +1,10 @@
 use crate::{LowerError, Name, Type};
 use psrs_cst as cst;
 use psrs_span::TextRange;
-use std::collections::HashSet;
 
 mod chain;
+mod pattern_names;
+pub(super) use pattern_names::{check_pattern_names, visit_pattern_binders};
 mod guards;
 mod records;
 pub use chain::ValueOperator;
@@ -57,6 +58,23 @@ pub enum ExprKind {
         field: String,
     },
     Application(Box<Expr>, Box<Expr>),
+    /// Scoped sequencing, before P3 resolves its implicit operation and P4
+    /// constructs the calls. Continuations use ordinary normalized binders.
+    Do {
+        qualifier: Option<Name>,
+        keyword_span: TextRange,
+        operation: crate::DoOperation,
+        value: Box<Expr>,
+        continuation: Box<Expr>,
+    },
+    /// Applicative arguments are independent of the result abstraction's
+    /// parameter/let scope. P4 owns the applicative call structure.
+    Ado {
+        qualifier: Option<Name>,
+        keyword_span: TextRange,
+        function: Box<Expr>,
+        arguments: Vec<Expr>,
+    },
     /// A type ascription `e :: T`. The written type is a type-directed check at
     /// a known expression, so it is elaborated by the checker and the
     /// expression is kept with its checked type; nothing is wrapped at runtime.
@@ -279,93 +297,6 @@ pub(super) fn lower_pattern_lambda(
         span: TextRange::new(span.start, body.span.end),
     };
     Ok(super::lower_lambda(binder, case))
-}
-
-pub(super) fn check_pattern_names(
-    pattern: &cst::Pattern,
-    seen: &mut HashSet<String>,
-) -> Option<LowerError> {
-    match &pattern.kind {
-        cst::PatternKind::Var(name) => {
-            if !seen.insert(name.text.clone()) {
-                return Some(LowerError::coded(
-                    name.span,
-                    "OverlappingArgNames",
-                    "two arguments share the same name",
-                ));
-            }
-        }
-        cst::PatternKind::Constructor { arguments, .. } => {
-            for argument in arguments {
-                if let Some(error) = check_pattern_names(argument, seen) {
-                    return Some(error);
-                }
-            }
-        }
-        cst::PatternKind::OperatorChain { operands, .. } => {
-            for operand in operands {
-                if let Some(error) = check_pattern_names(operand, seen) {
-                    return Some(error);
-                }
-            }
-        }
-        cst::PatternKind::Array { elements, .. } => {
-            for element in elements {
-                if let Some(error) = check_pattern_names(element, seen) {
-                    return Some(error);
-                }
-            }
-        }
-        cst::PatternKind::Tuple { elements, .. } => {
-            for element in elements {
-                if let Some(error) = check_pattern_names(element, seen) {
-                    return Some(error);
-                }
-            }
-        }
-        cst::PatternKind::Record { fields, tail, .. } => {
-            for field in fields {
-                if let Some((_, pattern)) = &field.value {
-                    if let Some(error) = check_pattern_names(pattern, seen) {
-                        return Some(error);
-                    }
-                } else if !seen.insert(field.label.text.clone()) {
-                    return Some(LowerError::coded(
-                        field.label.span,
-                        "OverlappingArgNames",
-                        "two arguments share the same name",
-                    ));
-                }
-            }
-            if let Some(tail) = tail
-                && !seen.insert(tail.text.clone())
-            {
-                return Some(LowerError::coded(
-                    tail.span,
-                    "OverlappingArgNames",
-                    "two arguments share the same name",
-                ));
-            }
-        }
-        cst::PatternKind::Named { name, pattern, .. } => {
-            if !seen.insert(name.text.clone()) {
-                return Some(LowerError::coded(
-                    name.span,
-                    "OverlappingArgNames",
-                    "two arguments share the same name",
-                ));
-            }
-            return check_pattern_names(pattern, seen);
-        }
-        cst::PatternKind::Typed { pattern, .. } => {
-            return check_pattern_names(pattern, seen);
-        }
-        cst::PatternKind::Parens { pattern, .. } => {
-            return check_pattern_names(pattern, seen);
-        }
-        _ => {}
-    }
-    None
 }
 
 /// Lowers a pattern in a `case` alternative or binder position.

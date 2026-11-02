@@ -1,239 +1,20 @@
-use psrs_hir::{
-    self as hir, CaseBranch, CaseBranchCoverage, Expr, ExprKind, Guard, GuardedExpr, LocalBinder,
-    LocalBinding, LocalId, Pattern, PatternKind,
-};
-use std::collections::{HashMap, HashSet};
+use super::*;
 
-pub(super) struct FreshLocals {
-    next: u32,
-}
-
-impl FreshLocals {
-    pub(super) fn after_module(module: &hir::Module) -> Self {
-        let mut ids = HashSet::new();
-        for declaration in &module.declarations {
-            collect_expr_ids(&declaration.value, &mut ids);
-        }
-        for instance in &module.instances {
-            for member in &instance.members {
-                collect_expr_ids(&member.value, &mut ids);
-            }
-        }
-        let next = ids
-            .into_iter()
-            .map(|id| id.0)
-            .max()
-            .map(|id| id.checked_add(1).expect("local ID space exhausted"))
-            .unwrap_or(0);
-        Self { next }
-    }
-
-    pub(super) fn alloc(&mut self) -> LocalId {
-        let id = LocalId(self.next);
-        self.next = self.next.checked_add(1).expect("local ID space exhausted");
-        id
-    }
-}
-
-pub(super) fn clone_branch(branch: &CaseBranch, fresh: &mut FreshLocals) -> CaseBranch {
-    let mut binder_ids = HashSet::new();
-    collect_pattern_ids(&branch.pattern, &mut binder_ids);
-    collect_expr_ids(&branch.value, &mut binder_ids);
-    let mut binder_ids = binder_ids.into_iter().collect::<Vec<_>>();
-    binder_ids.sort_by_key(|id| id.0);
-    let mapping = binder_ids
-        .into_iter()
-        .map(|id| (id, fresh.alloc()))
-        .collect::<HashMap<_, _>>();
-    let mut clone = branch.clone();
-    clone.pattern = rename_pattern(clone.pattern, &mapping);
-    clone.value = rename_expr(clone.value, &mapping);
-    clone.coverage = CaseBranchCoverage::Generated;
-    clone
-}
-
-pub(super) fn clone_expression(expression: &Expr, fresh: &mut FreshLocals) -> Expr {
-    let mut binder_ids = HashSet::new();
-    collect_expr_ids(expression, &mut binder_ids);
-    let mut binder_ids = binder_ids.into_iter().collect::<Vec<_>>();
-    binder_ids.sort_by_key(|id| id.0);
-    let mapping = binder_ids
-        .into_iter()
-        .map(|id| (id, fresh.alloc()))
-        .collect::<HashMap<_, _>>();
-    rename_expr(expression.clone(), &mapping)
-}
-
-fn collect_expr_ids(expression: &Expr, ids: &mut HashSet<LocalId>) {
-    match &expression.kind {
-        ExprKind::Lambda { binder, body } => {
-            ids.insert(binder.id);
-            collect_expr_ids(body, ids);
-        }
-        ExprKind::Let { bindings, body } => {
-            for binding in bindings {
-                ids.insert(binding.binder.id);
-                collect_expr_ids(&binding.value, ids);
-            }
-            collect_expr_ids(body, ids);
-        }
-        ExprKind::If {
-            condition,
-            then_branch,
-            else_branch,
-        } => {
-            collect_expr_ids(condition, ids);
-            collect_expr_ids(then_branch, ids);
-            collect_expr_ids(else_branch, ids);
-        }
-        ExprKind::Case {
-            scrutinee,
-            branches,
-        } => {
-            collect_expr_ids(scrutinee, ids);
-            for branch in branches {
-                collect_pattern_ids(&branch.pattern, ids);
-                collect_expr_ids(&branch.value, ids);
-            }
-        }
-        ExprKind::Guarded(clauses) => {
-            for clause in clauses {
-                collect_guarded_ids(clause, ids);
-            }
-        }
-        ExprKind::Array(elements) => {
-            for element in elements {
-                collect_expr_ids(element, ids);
-            }
-        }
-        ExprKind::Record(fields) | ExprKind::MatchProduct(fields) => {
-            for (_, value) in fields {
-                collect_expr_ids(value, ids);
-            }
-        }
-        ExprKind::RecordUpdate { expression, fields } => {
-            collect_expr_ids(expression, ids);
-            for (_, value) in fields {
-                collect_expr_ids(value, ids);
-            }
-        }
-        ExprKind::FieldAccess { expression, .. }
-        | ExprKind::Typed { expression, .. }
-        | ExprKind::TypeApplication { expression, .. } => {
-            collect_expr_ids(expression, ids);
-        }
-        ExprKind::Application(function, argument) => {
-            collect_expr_ids(function, ids);
-            collect_expr_ids(argument, ids);
-        }
-        ExprKind::Operator { left, right, .. } => {
-            collect_expr_ids(left, ids);
-            collect_expr_ids(right, ids);
-        }
-        ExprKind::Negate {
-            function,
-            expression,
-            ..
-        } => {
-            collect_expr_ids(function, ids);
-            collect_expr_ids(expression, ids);
-        }
-        ExprKind::OperatorChain {
-            operands,
-            operators,
-        } => {
-            for operand in operands {
-                collect_expr_ids(operand, ids);
-            }
-            for operator in operators {
-                collect_expr_ids(&operator.function, ids);
-            }
-        }
-        ExprKind::OperatorSection {
-            operator,
-            operand,
-            binder,
-            ..
-        } => {
-            collect_expr_ids(&operator.function, ids);
-            ids.insert(binder.id);
-            collect_expr_ids(operand, ids);
-        }
-        ExprKind::Local(_)
-        | ExprKind::Global(_)
-        | ExprKind::Integer(_)
-        | ExprKind::Number(_)
-        | ExprKind::String(_)
-        | ExprKind::Char(_)
-        | ExprKind::Hole(_) => {}
-    }
-}
-
-fn collect_guarded_ids(clause: &GuardedExpr, ids: &mut HashSet<LocalId>) {
-    for binding in &clause.where_bindings {
-        ids.insert(binding.binder.id);
-        collect_expr_ids(&binding.value, ids);
-    }
-    for guard in &clause.guards {
-        match guard {
-            Guard::Boolean(expression) => collect_expr_ids(expression, ids),
-            Guard::Pattern { pattern, value } => {
-                collect_expr_ids(value, ids);
-                collect_pattern_ids(pattern, ids);
-            }
-            Guard::Let { bindings, .. } => {
-                for binding in bindings {
-                    ids.insert(binding.binder.id);
-                    collect_expr_ids(&binding.value, ids);
-                }
-            }
-        }
-    }
-    collect_expr_ids(&clause.value, ids);
-}
-
-fn collect_pattern_ids(pattern: &Pattern, ids: &mut HashSet<LocalId>) {
-    match &pattern.kind {
-        PatternKind::Var(binder) => {
-            ids.insert(binder.id);
-        }
-        PatternKind::Named { binder, pattern } => {
-            ids.insert(binder.id);
-            collect_pattern_ids(pattern, ids);
-        }
-        PatternKind::Array(elements) => {
-            for element in elements {
-                collect_pattern_ids(element, ids);
-            }
-        }
-        PatternKind::Typed { pattern, .. } => collect_pattern_ids(pattern, ids),
-        PatternKind::Constructor { arguments, .. } => {
-            for argument in arguments {
-                collect_pattern_ids(argument, ids);
-            }
-        }
-        PatternKind::Record { fields, .. } => {
-            for (_, field) in fields {
-                collect_pattern_ids(field, ids);
-            }
-        }
-        PatternKind::OperatorChain { operands, .. } => {
-            for operand in operands {
-                collect_pattern_ids(operand, ids);
-            }
-        }
-        PatternKind::Wildcard
-        | PatternKind::Boolean(_)
-        | PatternKind::Integer(_)
-        | PatternKind::Number(_)
-        | PatternKind::String(_)
-        | PatternKind::Char(_) => {}
-    }
-}
-
-fn rename_expr(expression: Expr, mapping: &HashMap<LocalId, LocalId>) -> Expr {
+pub(super) fn rename_expr(expression: Expr, mapping: &HashMap<LocalId, LocalId>) -> Expr {
     let span = expression.span;
     let kind = match expression.kind {
+        ExprKind::Do {
+            function,
+            value,
+            continuation,
+        } => ExprKind::Do {
+            function: Box::new(rename_expr(*function, mapping)),
+            value: Box::new(rename_expr(*value, mapping)),
+            continuation: Box::new(rename_expr(*continuation, mapping)),
+        },
+        ExprKind::Ado(plan) => {
+            ExprKind::Ado(Box::new((*plan).map(|child| rename_expr(child, mapping))))
+        }
         ExprKind::Local(id) => ExprKind::Local(mapping.get(&id).copied().unwrap_or(id)),
         ExprKind::Array(elements) => ExprKind::Array(
             elements
@@ -421,7 +202,7 @@ fn rename_binder(binder: LocalBinder, mapping: &HashMap<LocalId, LocalId>) -> Lo
     }
 }
 
-fn rename_pattern(pattern: Pattern, mapping: &HashMap<LocalId, LocalId>) -> Pattern {
+pub(super) fn rename_pattern(pattern: Pattern, mapping: &HashMap<LocalId, LocalId>) -> Pattern {
     let kind = match pattern.kind {
         PatternKind::Wildcard => PatternKind::Wildcard,
         PatternKind::Boolean(value) => PatternKind::Boolean(value),

@@ -1,4 +1,5 @@
 use super::*;
+mod sequencing;
 
 /// Clone and equality follow a deep application spine on a heap stack.
 /// Ordinary recursive destruction also fits the worker stack at this depth.

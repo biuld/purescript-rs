@@ -2,9 +2,11 @@ use psrs_span::TextRange;
 use std::collections::{HashMap, HashSet};
 use verify::verify_expr;
 
+mod ado;
 mod compiler_class;
 mod compiler_interface;
 mod expr;
+pub use ado::Ado;
 mod module;
 mod name_scope;
 mod primitives;

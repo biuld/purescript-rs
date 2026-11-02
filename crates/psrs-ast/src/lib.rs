@@ -3,6 +3,7 @@ use psrs_span::TextRange;
 use std::collections::HashSet;
 
 mod do_notation;
+pub use do_notation::DoOperation;
 mod equations;
 mod export;
 mod expr;
@@ -360,18 +361,21 @@ fn lower_expr_inner(expression: cst::Expr) -> Result<Expr, LowerError> {
                 .collect::<Result<Vec<_>, _>>()?,
         ),
         CstExprKind::Do {
+            qualifier,
+            do_keyword_span,
             statements,
             result: Some(result),
             ..
         } => {
-            return do_notation::lower_ado(statements, *result, span);
+            return do_notation::lower_ado(qualifier, statements, *result, do_keyword_span, span);
         }
         CstExprKind::Do {
+            qualifier,
             do_keyword_span,
             statements,
             ..
         } => {
-            return do_notation::lower_do(statements, do_keyword_span, span);
+            return do_notation::lower_do(qualifier, statements, do_keyword_span, span);
         }
         CstExprKind::Typed {
             expression,

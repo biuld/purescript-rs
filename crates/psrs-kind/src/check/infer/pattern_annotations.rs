@@ -146,6 +146,18 @@ impl Checker<'_> {
     ) {
         use psrs_hir::ExprKind;
         match &expression.kind {
+            ExprKind::Do {
+                function,
+                value,
+                continuation,
+            } => {
+                for child in [function, value, continuation] {
+                    self.check_expression_annotations(child, bound);
+                }
+            }
+            ExprKind::Ado(plan) => {
+                plan.visit(|child| self.check_expression_annotations(child, bound))
+            }
             ExprKind::Typed { expression, ty } => {
                 self.check_ascription_annotation(ty, bound);
                 let previous_len = bound.len();

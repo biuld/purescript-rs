@@ -1,0 +1,226 @@
+[
+  {
+    "name": "qualified-do",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.do\n  a <- 20\n  b <- 22\n  a + b\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "qualified-ado",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.ado\n  a <- 20\n  b <- 22\n  in a + b\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "final-only-do",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.do\n  42\n",
+    "support": "module Ops where\nx = 0\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "empty-ado",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.ado\n  in 42\n",
+    "support": "module Ops where\npure x = x\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "singleton-ado",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.ado\n  a <- 42\n  in a\n",
+    "support": "module Ops where\nmap f x = f x\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "let-do",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.do\n  let x = 40\n  y <- 2\n  x + y\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "let-ado",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.ado\n  a <- 2\n  let x = 40\n  in x + a\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "dependent-ado",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.ado\n  a <- 20\n  b <- a + 22\n  in b\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": false,
+    "expected": null,
+    "expected_code": "UnknownName"
+  },
+  {
+    "name": "pattern-do",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.do\n  { value: x } <- { value: 42 }\n  x\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "outer-shadow",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = let bind _ _ = 0 in Q.do\n  a <- 20\n  b <- 22\n  a + b\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "discard-do",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.do\n  0\n  42\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "bind-name-do",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.do\n  bind <- 1\n  42\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": false,
+    "expected": null,
+    "expected_code": "CannotUseBindWithDo"
+  },
+  {
+    "name": "discard-let-do",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.do\n  let discard = 0\n  42\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": false,
+    "expected": null,
+    "expected_code": "CannotUseBindWithDo"
+  },
+  {
+    "name": "missing-namespace-final",
+    "source": "module Main where\nimport Prelude\n\nmain :: Int\nmain = Missing.do\n  42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "missing-namespace-empty-ado",
+    "source": "module Main where\nimport Prelude\n\nmain :: Int\nmain = Missing.ado\n  in 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_code": "UnknownName"
+  },
+  {
+    "name": "lowercase-namespace",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = q.do\n  42\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": false,
+    "expected": null,
+    "expected_code": "UnknownName"
+  },
+  {
+    "name": "do-field-projection",
+    "source": "module Main where\nimport Prelude\n\nmain :: Int\nmain = let q = { do: \\x -> x + 1 } in q.do 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 43,
+    "expected_code": null
+  },
+  {
+    "name": "ado-field-projection",
+    "source": "module Main where\nimport Prelude\n\nmain :: Int\nmain = let q = { ado: \\x -> x + 2 } in q.ado 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 44,
+    "expected_code": null
+  },
+  {
+    "name": "let-pattern-bind",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.do\n  let { bind } = { bind: 0 }\n  42\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "record-bind-pattern",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.do\n  { bind } <- { bind: 0 }\n  42\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": false,
+    "expected": null,
+    "expected_code": "CannotUseBindWithDo"
+  },
+  {
+    "name": "ado-bind-name",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.ado\n  bind <- 42\n  in bind\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "do-wildcard-capture",
+    "source": "module Main where\nimport Prelude\n\nmain :: Int\nmain = \n  let\n    __psrs_do_wildcard_126 = 42\n    discard _ f = f 0\n  in do\n    0\n    __psrs_do_wildcard_126\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "ado-wildcard-capture",
+    "source": "module Main where\nimport Prelude\n\nmain :: Int\nmain = \n  let\n    __psrs_do_wildcard_123 = 42\n    map f x = f x\n  in ado\n    0\n    in __psrs_do_wildcard_123\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_code": null
+  },
+  {
+    "name": "newline-field",
+    "source": "module Main where\nimport Prelude\n\nmain :: Int\nmain = let q = { do: \\x -> x + 1 } in q.\n  do 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 43,
+    "expected_code": null
+  },
+  {
+    "name": "dedented-field",
+    "source": "module Main where\nimport Prelude\n\nmain :: Int\nmain = let q = { do: \\x -> x + 1 } in q.\ndo 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 43,
+    "expected_code": null
+  },
+  {
+    "name": "spaced-qualified",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q. do\n  42\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": false,
+    "expected": null,
+    "expected_code": "ErrorParsingModule"
+  },
+  {
+    "name": "spaced-dot-qualified",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q .do\n  42\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": false,
+    "expected": null,
+    "expected_code": "UnknownName"
+  },
+  {
+    "name": "newline-upper",
+    "source": "module Main where\nimport Prelude\nimport Ops as Q\nmain :: Int\nmain = Q.\n  do 42\n",
+    "support": "module Ops where\npure x = x\nbind x f = f x\ndiscard _ f = f 0\nmap f x = f x\napply f x = f x\n",
+    "accepted": false,
+    "expected": null,
+    "expected_code": "ErrorParsingModule"
+  }
+]

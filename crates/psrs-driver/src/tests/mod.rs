@@ -45,6 +45,7 @@ mod operators;
 mod orphan_instances;
 mod partial_application;
 mod primitive_foreign;
+mod qualified_sequencing;
 mod record_storage;
 mod runtime_storage;
 mod scalars;

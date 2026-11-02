@@ -58,6 +58,16 @@ pub(super) fn validate_module(module: &psrs_hir::Module) -> Vec<DesugarError> {
 
 fn validate_expr(expression: &Expr, errors: &mut Vec<DesugarError>) {
     match &expression.kind {
+        ExprKind::Do {
+            function,
+            value,
+            continuation,
+        } => {
+            for child in [function, value, continuation] {
+                validate_expr(child, errors);
+            }
+        }
+        ExprKind::Ado(plan) => plan.visit(|child| validate_expr(child, errors)),
         ExprKind::Array(elements) => {
             for element in elements {
                 validate_expr(element, errors);

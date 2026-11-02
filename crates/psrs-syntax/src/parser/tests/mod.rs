@@ -4,6 +4,7 @@ use psrs_cst::{Declaration, ExprKind, PatternKind, TypeExprKind, ValueRhs};
 use psrs_span::SourceFile;
 
 mod backticks;
+mod qualified_do;
 mod qualified_patterns;
 mod sections;
 

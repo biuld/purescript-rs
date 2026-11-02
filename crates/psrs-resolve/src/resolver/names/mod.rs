@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 mod environment;
 mod module_scope;
 pub(super) use module_scope::value_scope_key;
+mod do_notation;
 mod patterns;
 
 pub(super) struct Resolver {
@@ -168,6 +169,35 @@ impl Resolver {
                     body: Box::new(body?),
                 }
             }
+            AstExprKind::Do {
+                qualifier,
+                keyword_span,
+                operation,
+                value,
+                continuation,
+            } => {
+                let function = self.sequencing_operation(
+                    qualifier.as_ref(),
+                    keyword_span,
+                    match operation {
+                        ast::DoOperation::Bind => "bind",
+                        ast::DoOperation::Discard => "discard",
+                    },
+                );
+                let value = self.resolve_expr(*value);
+                let continuation = self.resolve_expr(*continuation);
+                ExprKind::Do {
+                    function: Box::new(function?),
+                    value: Box::new(value?),
+                    continuation: Box::new(continuation?),
+                }
+            }
+            AstExprKind::Ado {
+                qualifier,
+                keyword_span,
+                function,
+                arguments,
+            } => self.resolve_ado(qualifier, keyword_span, *function, arguments)?,
             AstExprKind::Let { declarations, body } => self.resolve_let(declarations, *body)?,
             AstExprKind::If {
                 condition,

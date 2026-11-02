@@ -123,6 +123,16 @@ spans and unresolved names, while dropping syntax-only detail. Current surface
 lowering removes parentheses and turns grouped function parameters into
 nested, single-binder lambdas. It does not resolve names or desugar operators.
 
+Sequencing keeps an explicit normalized surface form. A `do` step has its
+unresolved qualifier, source operation, value and ordinary scoped continuation;
+P2 uses the same lambda/pattern/let normalization as other binding syntax.
+An `ado` keeps independent argument expressions separate from its result
+abstraction, so those arguments do not acquire the abstraction's binder scope.
+P3 resolves only the implicit operations actually required by each form through
+ordinary lexical/import lookup. Resolved HIR retains the operation identities
+until P4 constructs their applications and rejects any residual sequencing at
+its normalized boundary. No sequencing rule is reconstructed by P5 or codegen.
+
 AST must not contain symbol IDs, checked types, dictionary evidence, or runtime
 layout. It is not an alias for CST and is not already HIR.
 

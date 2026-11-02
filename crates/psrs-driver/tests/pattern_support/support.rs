@@ -45,6 +45,24 @@ pub(super) fn type_contains_wildcard(ty: &Type) -> bool {
 
 pub(super) fn visit_expr_patterns<'a>(expression: &'a Expr, output: &mut Vec<&'a Pattern>) {
     match &expression.kind {
+        ExprKind::Do {
+            value,
+            continuation,
+            ..
+        } => {
+            visit_expr_patterns(value, output);
+            visit_expr_patterns(continuation, output);
+        }
+        ExprKind::Ado {
+            function,
+            arguments,
+            ..
+        } => {
+            visit_expr_patterns(function, output);
+            for argument in arguments {
+                visit_expr_patterns(argument, output);
+            }
+        }
         ExprKind::Lambda { body, .. }
         | ExprKind::FieldAccess {
             expression: body, ..
@@ -149,6 +167,24 @@ pub(super) fn visit_expr_patterns<'a>(expression: &'a Expr, output: &mut Vec<&'a
 
 pub(super) fn visit_expr_guards<'a>(expression: &'a Expr, output: &mut Vec<&'a Guard>) {
     match &expression.kind {
+        ExprKind::Do {
+            value,
+            continuation,
+            ..
+        } => {
+            visit_expr_guards(value, output);
+            visit_expr_guards(continuation, output);
+        }
+        ExprKind::Ado {
+            function,
+            arguments,
+            ..
+        } => {
+            visit_expr_guards(function, output);
+            for argument in arguments {
+                visit_expr_guards(argument, output);
+            }
+        }
         ExprKind::Lambda { body, .. }
         | ExprKind::FieldAccess {
             expression: body, ..

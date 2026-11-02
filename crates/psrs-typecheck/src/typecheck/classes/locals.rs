@@ -21,6 +21,16 @@ fn note_local(id: LocalId, max: &mut Option<u32>) {
 
 fn scan_expr(expression: &hir::Expr, max: &mut Option<u32>) {
     match &expression.kind {
+        hir::ExprKind::Do {
+            function,
+            value,
+            continuation,
+        } => {
+            for child in [function, value, continuation] {
+                scan_expr(child, max);
+            }
+        }
+        hir::ExprKind::Ado(plan) => plan.visit(|child| scan_expr(child, max)),
         hir::ExprKind::Local(id) => note_local(*id, max),
         hir::ExprKind::Global(_)
         | hir::ExprKind::Integer(_)

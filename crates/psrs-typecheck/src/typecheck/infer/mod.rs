@@ -287,6 +287,14 @@ impl Checker {
                 ));
                 return None;
             }
+            hir::ExprKind::Do { .. } | hir::ExprKind::Ado(_) => {
+                self.state.errors.push(TypeCheckError::new(
+                    TypeCheckErrorKind::InvalidHir,
+                    span,
+                    "sequencing syntax survived P4 desugaring",
+                ));
+                return None;
+            }
             hir::ExprKind::Negate { .. } => {
                 self.state.errors.push(TypeCheckError::new(
                     TypeCheckErrorKind::UnloweredOperator,

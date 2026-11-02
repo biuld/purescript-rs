@@ -1,3 +1,5 @@
+mod properties;
+
 use crate::{RawToken, RawTokenKind};
 use psrs_span::{SourceFile, TextRange};
 
@@ -81,21 +83,23 @@ pub fn add_layout(source: &SourceFile, tokens: &[RawToken]) -> Vec<LayoutToken> 
 
         let (_, column) = source.line_column(token.span.start);
         let indent = column - 1;
-        let continues = matches!(
-            token.kind,
-            RawTokenKind::Operator(_)
-                | RawTokenKind::Backtick
-                | RawTokenKind::DotDot
-                | RawTokenKind::Then
-                | RawTokenKind::Else
-                | RawTokenKind::Pipe
-        ) && !starts_case_alternative_minus(
-            &frames,
-            &token.kind,
-            tokens.get(index + 1).map(|next| &next.kind),
-            crossed_newline,
-            indent,
-        );
+        let projection = properties::is_projection_label(tokens, index);
+        let continues = projection
+            || matches!(
+                token.kind,
+                RawTokenKind::Operator(_)
+                    | RawTokenKind::Backtick
+                    | RawTokenKind::DotDot
+                    | RawTokenKind::Then
+                    | RawTokenKind::Else
+                    | RawTokenKind::Pipe
+            ) && !starts_case_alternative_minus(
+                &frames,
+                &token.kind,
+                tokens.get(index + 1).map(|next| &next.kind),
+                crossed_newline,
+                indent,
+            );
 
         if crossed_newline
             && frames.last().is_some_and(|frame| {
@@ -110,8 +114,9 @@ pub fn add_layout(source: &SourceFile, tokens: &[RawToken]) -> Vec<LayoutToken> 
         if property_pending {
             frames.pop();
         }
-        let property =
-            property_pending && !matches!(token.kind, RawTokenKind::RBrace | RawTokenKind::Pipe);
+        let property = (property_pending
+            && !matches!(token.kind, RawTokenKind::RBrace | RawTokenKind::Pipe))
+            || projection;
 
         match token.kind {
             _ if property => {}

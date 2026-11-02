@@ -24,6 +24,26 @@ fn check_normalized_expr(expression: &Expr, errors: &mut Vec<VerifyError>) {
 
 fn check_normalized_expr_inner(expression: &Expr, errors: &mut Vec<VerifyError>) {
     match &expression.kind {
+        ExprKind::Do {
+            function,
+            value,
+            continuation,
+        } => {
+            errors.push(VerifyError {
+                span: expression.span,
+                message: "do expression survived P4 desugaring",
+            });
+            for child in [function, value, continuation] {
+                check_normalized_expr(child, errors);
+            }
+        }
+        ExprKind::Ado(plan) => {
+            errors.push(VerifyError {
+                span: expression.span,
+                message: "ado expression survived P4 desugaring",
+            });
+            plan.visit(|child| check_normalized_expr(child, errors));
+        }
         ExprKind::Guarded(clauses) => {
             errors.push(VerifyError {
                 span: expression.span,

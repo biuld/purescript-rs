@@ -104,6 +104,7 @@ pub enum ExprKind {
         layout_end_span: TextRange,
     },
     Do {
+        qualifier: Option<DoQualifier>,
         do_keyword_span: TextRange,
         layout_start_span: TextRange,
         statements: Vec<DoStatement>,
@@ -190,6 +191,13 @@ pub struct GuardedCaseRhs {
     pub value: Expr,
     pub where_block: Option<DeclarationBlock>,
     pub span: TextRange,
+}
+
+/// The concrete module prefix and dot of qualified sequencing syntax.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DoQualifier {
+    pub module: CstName,
+    pub dot_span: TextRange,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1,3 +1,4 @@
+mod labels;
 use psrs_span::TextRange;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

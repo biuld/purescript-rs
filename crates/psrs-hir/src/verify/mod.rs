@@ -65,6 +65,18 @@ fn verify_expr_inner(
         ExprKind::FieldAccess { expression, .. } => {
             verify_expr(expression, globals, visible_locals, declared_locals, errors);
         }
+        ExprKind::Do {
+            function,
+            value,
+            continuation,
+        } => {
+            for child in [function, value, continuation] {
+                verify_expr(child, globals, visible_locals, declared_locals, errors);
+            }
+        }
+        ExprKind::Ado(plan) => {
+            plan.visit(|child| verify_expr(child, globals, visible_locals, declared_locals, errors))
+        }
         ExprKind::Application(function, argument) => {
             verify_expr(function, globals, visible_locals, declared_locals, errors);
             verify_expr(argument, globals, visible_locals, declared_locals, errors);
