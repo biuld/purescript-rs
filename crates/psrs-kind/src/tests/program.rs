@@ -217,25 +217,35 @@ fn a_primitive_read_as_a_kind_denotes_itself() {
                 Box::new(node(TypeKind::Constructor(BuiltinType::Type))),
             )),
             &mut scope,
+            &crate::CheckedKindEnv::default(),
         ),
-        Some(Kind::row(type_kind()))
+        Ok(Kind::row(type_kind()))
     );
-    // A primitive read as a kind is itself, a type-level string is a `Symbol`,
-    // and a type-level integer is an `Int`.
+    // A primitive read as a kind is itself. Literals retain their values;
+    // `Symbol` and `Int` are their sorts, not those values.
     assert_eq!(
         denote_kind(
             &node(TypeKind::Constructor(BuiltinType::Symbol)),
-            &mut scope
+            &mut scope,
+            &crate::CheckedKindEnv::default()
         ),
-        Some(Kind::Builtin(BuiltinType::Symbol))
+        Ok(Kind::Builtin(BuiltinType::Symbol))
     );
     assert_eq!(
-        denote_kind(&node(TypeKind::String("label".into())), &mut scope),
-        Some(Kind::Builtin(BuiltinType::Symbol))
+        denote_kind(
+            &node(TypeKind::String("label".into())),
+            &mut scope,
+            &crate::CheckedKindEnv::default()
+        ),
+        Ok(Kind::SymbolLiteral("label".into()))
     );
     assert_eq!(
-        denote_kind(&node(TypeKind::Integer("1".into())), &mut scope),
-        Some(Kind::Builtin(BuiltinType::Int))
+        denote_kind(
+            &node(TypeKind::Integer("1".into())),
+            &mut scope,
+            &crate::CheckedKindEnv::default()
+        ),
+        Ok(Kind::IntegerLiteral(1.into()))
     );
     // `primitive_kind` is what a primitive has when it is used as a type, which
     // is official `primTypes` including `Unit`.

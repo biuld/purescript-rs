@@ -9,6 +9,8 @@ mod scope;
 mod verify;
 
 pub use evidence::{Evidence, EvidenceKind, UncheckedCoercionOrigin};
+pub mod literal;
+pub use scope::free_locals::free_locals;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TypeId(pub u32);
@@ -266,10 +268,19 @@ pub enum ExprKind {
     Local(LocalId),
     Global(SymbolId),
     Integer(i32),
+    /// Exact source integer awaiting literal elaboration. Its checked type is
+    /// Int; runtime representability remains an explicit outstanding obligation.
+    /// Core lowering must reject this node until elaboration discharges it.
+    SourceInteger(psrs_span::IntegerLiteral),
     Number(String),
     Boolean(bool),
     String(String),
     Char(char),
+    /// A nonreturning computation at the expression's checked type. This does
+    /// not construct a value of that type. P5 owns source authorization; the
+    /// verifier checks type/scope consistency, not runtime unreachability.
+    /// Core lowering preserves the control-flow edge as a target trap.
+    Trap,
     Array(Vec<Expr>),
     Record(Vec<(String, Expr)>),
     RecordUpdate {

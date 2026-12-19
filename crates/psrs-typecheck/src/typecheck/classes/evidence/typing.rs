@@ -39,11 +39,13 @@ impl Checker {
             .iter()
             .map(|argument| self.elaborate_type_mode(argument, variables, rigid))
             .collect();
-        Some(ClassConstraint {
+        let constraint = ClassConstraint {
             class_id,
             arguments,
             span: ty.span,
-        })
+        };
+        self.note_constraint_kinds(&constraint);
+        Some(constraint)
     }
 
     /// The dictionary record type for a class constraint: one field per

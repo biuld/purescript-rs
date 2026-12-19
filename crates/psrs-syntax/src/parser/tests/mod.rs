@@ -3,6 +3,8 @@ use crate::{add_layout, lex};
 use psrs_cst::{Declaration, ExprKind, PatternKind, TypeExprKind, ValueRhs};
 use psrs_span::SourceFile;
 
+mod backticks;
+mod qualified_do;
 mod qualified_patterns;
 mod sections;
 
@@ -99,11 +101,11 @@ fn parses_lambdas_conditionals_and_operator_precedence() {
 #[test]
 fn parses_a_qualified_name_between_backticks_as_one_operator() {
     let module = parse("module Main where\nzip xs ys = xs `A.zip` ys\n").unwrap();
-    let ExprKind::Operator { operator, .. } = &plain_value(as_value(&module.declarations[0])).kind
+    let ExprKind::Backtick { function, .. } = &plain_value(as_value(&module.declarations[0])).kind
     else {
-        panic!("expected an infix operator");
+        panic!("expected retained backtick syntax");
     };
-    assert_eq!(operator.text, "A.zip");
+    assert!(matches!(&function.kind, ExprKind::Name(name) if name.text == "A.zip"));
 }
 
 #[test]

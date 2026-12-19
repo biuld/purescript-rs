@@ -339,9 +339,12 @@ impl FunctionLowerer<'_> {
                         "open record pattern does not use its labelled store",
                     ));
                 }
-                let labels = self.module.record_fields(*source_type).ok_or_else(|| {
-                    case_error(*span, "open record pattern has no checked prefix")
-                })?;
+                let labels = self
+                    .module
+                    .record_projection_fields(*source_type)
+                    .ok_or_else(|| {
+                        case_error(*span, "open record pattern has no checked prefix")
+                    })?;
                 let Some((label, _)) = labels.get(*field as usize) else {
                     return Err(case_error(
                         *span,

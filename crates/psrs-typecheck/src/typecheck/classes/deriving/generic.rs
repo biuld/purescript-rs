@@ -1,6 +1,6 @@
 use super::super::super::*;
 use super::KnownClass;
-use super::{apply_expr, flatten_spine, global_expr, local_expr};
+use super::{apply_expr, global_expr, local_expr};
 use crate::typecheck::classes::deriving::syntax::{
     case_expr, lambda, symbol_pattern as constructor_pattern, variable_pattern, wildcard_pattern,
 };
@@ -11,32 +11,8 @@ impl Checker {
         instance_type: &InferType,
         span: TextRange,
     ) -> Option<InferType> {
-        let instance_type = self.resolve_type(instance_type.clone());
-        let (head, arguments) = flatten_spine(&instance_type);
-        let InferType::Constructor(TypeConstructor::User(type_id)) = head else {
-            return self.deriving_error(
-                TypeCheckErrorKind::ExpectedTypeConstructor,
-                span,
-                "Generic deriving requires a local data type",
-            );
-        };
-        let Some(declaration) = self.env.type_declarations.get(type_id).cloned() else {
-            return self.deriving_error(
-                TypeCheckErrorKind::CannotFindDerivingType,
-                span,
-                "cannot find the data declaration for Generic",
-            );
-        };
-        if type_id.module != self.env.module_id
-            || declaration.kind != hir::TypeDeclarationKind::Data
-            || declaration.parameters.len() != arguments.len()
-        {
-            return self.deriving_error(
-                TypeCheckErrorKind::ExpectedTypeConstructor,
-                span,
-                "Generic deriving requires a locally declared, fully applied data type",
-            );
-        }
+        let (declaration, arguments) =
+            self.fully_applied_local_data(instance_type, "Generic", span)?;
         if declaration.constructors.is_empty() {
             return self.generic_type("NoConstructors", Vec::new()).or_else(|| {
                 self.deriving_error(
@@ -128,32 +104,7 @@ impl Checker {
                 "Generic deriving requires its data type argument",
             );
         };
-        let instance_type = self.resolve_type(instance_type.clone());
-        let (head, arguments) = flatten_spine(&instance_type);
-        let InferType::Constructor(TypeConstructor::User(type_id)) = head else {
-            return self.deriving_error(
-                TypeCheckErrorKind::ExpectedTypeConstructor,
-                span,
-                "Generic deriving requires a local data type",
-            );
-        };
-        let Some(declaration) = self.env.type_declarations.get(type_id).cloned() else {
-            return self.deriving_error(
-                TypeCheckErrorKind::CannotFindDerivingType,
-                span,
-                "cannot find the data declaration for Generic",
-            );
-        };
-        if type_id.module != self.env.module_id
-            || declaration.kind != hir::TypeDeclarationKind::Data
-            || declaration.parameters.len() != arguments.len()
-        {
-            return self.deriving_error(
-                TypeCheckErrorKind::ExpectedTypeConstructor,
-                span,
-                "Generic deriving requires a locally declared, fully applied data type",
-            );
-        }
+        let (declaration, _) = self.fully_applied_local_data(instance_type, "Generic", span)?;
 
         let value = self.fresh_deriving_binder("__generic_value", span);
         let implementation = match method.name.as_str() {

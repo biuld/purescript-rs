@@ -110,10 +110,7 @@ impl TypeMatcher<'_> {
                     .filter(|variable| self.flexible.insert(*variable))
                     .collect::<Vec<_>>();
                 let related = self.relate(*body, target, Variance::Invariant, true);
-                for variable in added {
-                    self.flexible.remove(&variable);
-                    self.replacements.remove(&variable);
-                }
+                self.finish_instantiation_scope(added);
                 related
             }
             (Type::ForAll { .. }, _) | (_, Type::ForAll { .. }) => false,

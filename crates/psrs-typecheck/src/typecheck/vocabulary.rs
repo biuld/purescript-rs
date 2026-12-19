@@ -187,6 +187,7 @@ pub(super) struct Synonym {
 /// result type and field types.
 #[derive(Clone, Debug)]
 pub(super) struct ConstructorInfo {
+    pub(super) span: TextRange,
     pub(super) symbol: SymbolId,
     pub(super) name: String,
     pub(super) type_id: hir::TypeId,

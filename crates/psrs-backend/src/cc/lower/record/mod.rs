@@ -109,50 +109,64 @@ impl FunctionLowerer<'_> {
         ty: ValueShape,
         assignments: &mut Vec<Assignment>,
     ) -> Result<ValueId, Vec<BackendError>> {
-        let Some(representation) = self.record_types.get(&record.ty).copied() else {
-            return Err(vec![BackendError::new(
-                "P8 closure conversion",
+        let Some(source_representation) = self.record_types.get(&record.ty).copied() else {
+            return Err(record_error(
                 expression.span,
-                "record update has no representation requirement",
-            )]);
+                "record update has no source representation",
+            ));
         };
         if self
             .representations
             .record_storage()
-            .is_some_and(|storage| storage.representation() == representation)
+            .is_some_and(|storage| storage.representation() == source_representation)
         {
             return self.lower_open_record_update(expression, record, fields, ty, assignments);
         }
-        let layout = ClassLayout::from_record_type(self.module, record.ty).map_err(|message| {
-            vec![BackendError::new(
-                "P8 closure conversion",
+        let Some(representation) = self.record_types.get(&expression.ty).copied() else {
+            return Err(record_error(
                 expression.span,
-                message,
-            )]
-        })?;
+                "record update has no result representation",
+            ));
+        };
+        let source_labels =
+            record_labels(self.representations, source_representation, expression.span)?;
         let canonical_labels =
             record_labels(self.representations, representation, expression.span)?;
+        if source_labels != canonical_labels {
+            return Err(record_error(
+                expression.span,
+                "record update changes its projected label set",
+            ));
+        }
+        // The base and updates evaluate once in source order. An update may
+        // change a field's type, so result construction uses the result layout
+        // while untouched fields are read from the original layout.
         let base = self.lower_value(record, assignments)?;
         let mut updates = Vec::with_capacity(fields.len());
         for (label, value) in fields {
-            let Some(field_layout) = layout.field(label) else {
+            if self.module.record_field(record.ty, label).is_none() {
                 return Err(record_error(
                     expression.span,
-                    "updated record field is missing from its checked class layout",
+                    "updated source field is absent",
+                ));
+            }
+            let Some(field_type) = self.module.record_field(expression.ty, label) else {
+                return Err(record_error(
+                    expression.span,
+                    "updated result field is absent",
                 ));
             };
             let value_id = self.lower_value(value, assignments)?;
             let source_shape = self.value_shape(value.ty, value.span)?;
-            let target_shape = self.value_shape(field_layout.ty, expression.span)?;
+            let target_shape = self.value_shape(field_type, expression.span)?;
             updates.push((label, value_id, value.ty, source_shape, target_shape));
         }
-
         let mut arguments = Vec::with_capacity(canonical_labels.len());
         for (field_index, label) in canonical_labels.iter().enumerate() {
-            let Some(field_layout) = layout.field(label) else {
+            let Some(field_type) = self.module.record_field(expression.ty, label) else {
                 return Err(record_error(
                     expression.span,
-                    "canonical record field is missing from its checked class layout",
+                    "result layout field has no checked type",
                 ));
             };
             let stored = product_field_shape(
@@ -166,14 +180,14 @@ impl FunctionLowerer<'_> {
                 if *target_shape != stored {
                     return Err(record_error(
                         expression.span,
-                        "updated field does not match its canonical record layout",
+                        "updated field disagrees with result storage",
                     ));
                 }
                 let conversion = self.typed_conversion(
                     *source_type,
-                    field_layout.ty,
+                    field_type,
                     *source_shape,
-                    *target_shape,
+                    stored,
                     expression.span,
                 )?;
                 arguments.push(self.emit_conversion(
@@ -186,18 +200,43 @@ impl FunctionLowerer<'_> {
                 ));
                 continue;
             }
-            let value = self.fresh(stored);
+            let Some(source_type) = self.module.record_field(record.ty, label) else {
+                return Err(record_error(
+                    expression.span,
+                    "source layout field has no checked type",
+                ));
+            };
+            let source_shape = product_field_shape(
+                self.representations.representation(source_representation),
+                field_index,
+                expression.span,
+            )?;
+            let value = self.fresh(source_shape);
             assignments.push(Assignment {
                 destination: value,
                 kind: AssignmentKind::ProductGet {
                     destination: value,
-                    representation,
+                    representation: source_representation,
                     field: field_index as u32,
                     value: base,
                 },
                 span: expression.span,
             });
-            arguments.push(value);
+            let conversion = self.typed_conversion(
+                source_type,
+                field_type,
+                source_shape,
+                stored,
+                expression.span,
+            )?;
+            arguments.push(self.emit_conversion(
+                value,
+                source_shape,
+                stored,
+                conversion,
+                expression.span,
+                assignments,
+            ));
         }
         let destination = self.fresh(ty);
         assignments.push(Assignment {
@@ -243,14 +282,7 @@ impl FunctionLowerer<'_> {
         {
             return self.lower_open_record_field(expression, record, field, ty, assignments);
         }
-        let layout = ClassLayout::from_record_type(self.module, record.ty).map_err(|message| {
-            vec![BackendError::new(
-                "P8 closure conversion",
-                expression.span,
-                message,
-            )]
-        })?;
-        let Some(field_layout) = layout.field(field) else {
+        let Some(field_type) = self.module.record_field(record.ty, field) else {
             return Err(vec![BackendError::new(
                 "P8 closure conversion",
                 expression.span,
@@ -288,9 +320,9 @@ impl FunctionLowerer<'_> {
         // is the checked instance, including a constructor such as Effect.
         // The source module still has that relation after representation
         // rewriting replaces applications at the same type ids.
-        let evidence = self.boundary.instantiation_at(field_layout.ty, target_type);
+        let evidence = self.boundary.instantiation_at(field_type, target_type);
         let conversion = self.typed_conversion_with_instantiation(
-            field_layout.ty,
+            field_type,
             target_type,
             stored,
             target_shape,

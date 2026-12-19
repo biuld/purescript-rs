@@ -6,8 +6,10 @@ use psrs_hir::{BuiltinType, ModuleId, Role, TypeId, TypeKind};
 use psrs_span::TextRange;
 use std::collections::{HashMap, HashSet};
 
-/// A checked kind. Kinds are PureScript types, so a kind is a type expression
-/// read in a kind position and the two grammars cannot drift apart. A primitive
+/// A term in the shared semantic type language. Reading a type expression as a
+/// kind is one use; implicit argument values and qualified types use the same
+/// vocabulary. A term alone does not certify source annotation legality, which
+/// remains the kind checker's responsibility. A primitive
 /// constructor read as a kind is [`Kind::Builtin`], a user declaration read as a
 /// kind is its resolved identity, and everything else is an application, an
 /// arrow, a kind variable, or a row literal.
@@ -28,7 +30,15 @@ pub enum Kind {
     Builtin(BuiltinType),
     /// A user type declaration read as a kind.
     Named(TypeId),
+    /// A type-level literal retained as a value in a kind application.
+    /// Its sort is `Int`; it is not the `Int` constructor itself.
+    IntegerLiteral(psrs_span::IntegerLiteral),
+    /// A type-level string retained as a value, separately from its `Symbol` sort.
+    SymbolLiteral(String),
     App(Box<Kind>, Box<Kind>),
+    /// A semantic implicit argument. Unlike `App`, this consumes a quantified
+    /// binder. The argument remains an ordinary term of the shared language.
+    KindApplication(Box<Kind>, Box<Kind>),
     Function(Box<Kind>, Box<Kind>),
     /// An inference kind variable. Rigid variables come from `forall` binders.
     Variable(u32),
@@ -37,6 +47,17 @@ pub enum Kind {
     /// the scheme that generalizes a declaration's own parameters.
     ForAll {
         variable: u32,
+        /// Source visibility is retained for consumers of semantic type binders.
+        visible: bool,
+        /// The binder's sort, outside its own lexical scope. It can refer to
+        /// earlier binders and is retained even when the body ignores it.
+        kind: Box<Kind>,
+        body: Box<Kind>,
+    },
+    /// A qualified semantic type. Source-kind checking still decides which
+    /// forms are legal in kind annotations; representation is not acceptance.
+    Constrained {
+        constraints: Vec<KindConstraint>,
         body: Box<Kind>,
     },
     /// The empty tail of a closed row kind.
@@ -54,10 +75,43 @@ pub enum Kind {
     TypeVariable(String),
 }
 
+/// A class predicate retained in a semantic type before dictionary erasure.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KindConstraint {
+    pub class_id: TypeId,
+    /// Explicit semantic kind arguments precede the ordinary type arguments.
+    pub kind_arguments: Vec<Kind>,
+    pub arguments: Vec<Kind>,
+    pub span: TextRange,
+}
+
+impl KindConstraint {
+    pub fn all_arguments(&self) -> impl Iterator<Item = &Kind> {
+        self.kind_arguments.iter().chain(&self.arguments)
+    }
+
+    pub(crate) fn into_all_arguments(self) -> impl Iterator<Item = Kind> {
+        self.kind_arguments.into_iter().chain(self.arguments)
+    }
+
+    pub(crate) fn map_arguments(self, mut map: impl FnMut(Kind) -> Kind) -> Self {
+        Self {
+            kind_arguments: self.kind_arguments.into_iter().map(&mut map).collect(),
+            arguments: self.arguments.into_iter().map(map).collect(),
+            ..self
+        }
+    }
+}
+
 impl Kind {
     /// Applies a kind constructor head to an argument kind.
     pub fn app(head: Kind, argument: Kind) -> Kind {
-        Kind::App(Box::new(head), Box::new(argument))
+        match head {
+            Kind::App(function, parameter) if *function == Kind::Builtin(BuiltinType::Function) => {
+                Kind::Function(parameter, Box::new(argument))
+            }
+            head => Kind::App(Box::new(head), Box::new(argument)),
+        }
     }
 
     /// `Row element`: the kind of a row whose entries have kind `element`.

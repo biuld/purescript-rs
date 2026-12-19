@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 static WASM_ARTIFACT_COUNTER: AtomicU32 = AtomicU32::new(0);
 
+mod applied_backtick;
 mod assertions;
 mod closure_protocol;
 mod coercion;
@@ -20,11 +21,18 @@ mod effect_exception;
 mod exceptions_as_effects;
 mod foldable;
 mod functor;
+mod generic_newtypes;
+mod given_scope;
 mod guard_coverage;
+mod guard_helpers;
+mod integer_literals;
 mod intrinsic_contracts;
+mod kind_normal_forms;
 mod let_constraints;
 mod library_foreign;
 mod local_signatures;
+mod namespace_bindings;
+mod namespace_collisions;
 mod number_abs;
 mod number_acos;
 mod number_asin;
@@ -39,12 +47,16 @@ mod operators;
 mod orphan_instances;
 mod partial_application;
 mod primitive_foreign;
+mod qualified_sequencing;
 mod record_storage;
 mod runtime_storage;
 mod scalars;
+mod scope_warnings;
+mod self_exports;
 mod semigroup;
 mod show;
 mod uninhabited;
+mod unreachable_instances;
 
 fn lower_source_to_mir(source: &str) -> psrs_backend::mir::Module {
     let backend_input = crate::lower_main_to_cc(source).expect("Core should lower to CC");
@@ -207,6 +219,7 @@ mod source_evidence;
 mod arrays;
 
 mod records;
+mod row_multiplicity;
 
 mod functions;
 mod guard_let;

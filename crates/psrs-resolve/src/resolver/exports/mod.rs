@@ -1,7 +1,9 @@
 use super::ResolveErrorKind;
+use super::interface::{TypeDefinition, ValueDefinition};
 use super::names::Resolver;
-use super::names::builtin_type;
+use crate::scope::ScopedName;
 use psrs_ast as ast;
+use psrs_hir::Namespace;
 use psrs_hir::{
     self as hir, ExportedInstance, ExportedOperator, ExportedSymbol, ExportedType,
     ExportedTypeOperator, ModuleId, SymbolId, TypeDeclarationKind, TypeId, TypeReference,
@@ -9,8 +11,11 @@ use psrs_hir::{
 use psrs_span::TextRange;
 use std::collections::{HashMap, HashSet};
 
-mod import_scope;
+mod accumulate;
 mod instance_visibility;
+mod local;
+mod members;
+mod reexport;
 mod transitive;
 use instance_visibility::instance_is_public;
 
@@ -20,12 +25,20 @@ struct ExportAccumulator {
     operators: Vec<ExportedOperator>,
     types: Vec<ExportedType>,
     type_operators: Vec<ExportedTypeOperator>,
-    value_sources: HashMap<String, ModuleId>,
-    type_sources: HashMap<String, TypeReference>,
+    value_sources: HashMap<String, ValueDefinition>,
+    type_sources: HashMap<ScopedName, TypeDefinition>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TypeExportMode {
+    Explicit,
+    SelfUnion,
+    ReExport,
 }
 
 struct TypeExportRequest {
-    reference: TypeReference,
+    mode: TypeExportMode,
+    definition: TypeDefinition,
     name: String,
     name_span: TextRange,
     is_class: bool,
@@ -42,7 +55,9 @@ impl Resolver {
     /// declaration to another declaration that is not exported.
     pub(super) fn build_exports(
         &mut self,
+        module_name: &ast::Name,
         module_id: ModuleId,
+        local: &super::interface::Interface,
         types: &[hir::TypeDeclaration],
         declarations: &[hir::Declaration],
         instances: &[hir::InstanceDeclaration],
@@ -53,10 +68,16 @@ impl Resolver {
             .map(|declaration| (declaration.id, declaration))
             .collect();
         let mut exports = ExportAccumulator::default();
-        for item in items.items {
+        // Explicit references filter the local interface before module exports
+        // are elaborated, even when they follow a module reference in source.
+        let (modules, names): (Vec<_>, Vec<_>) = items
+            .items
+            .into_iter()
+            .partition(|item| matches!(item, ast::ExportRef::Module(_)));
+        for item in names.into_iter().chain(modules) {
             match item {
                 ast::ExportRef::Value(name) => {
-                    if let Some(symbol) = self.lookup_export(&name.text) {
+                    if let Some((symbol, _)) = self.lookup_export(local, &name.text) {
                         self.add_value(
                             &mut exports.values,
                             &mut exports.value_sources,
@@ -69,34 +90,41 @@ impl Resolver {
                     }
                 }
                 ast::ExportRef::Operator(name) => {
-                    if let Some(symbol) = self.lookup_export(&name.text) {
-                        let target_name = self
-                            .fixities
-                            .get(&name.text)
-                            .map(|fixity| fixity.target_name.clone())
-                            .unwrap_or_else(|| name.text.clone());
-                        self.add_operator(
-                            &mut exports.operators,
-                            &mut exports.value_sources,
-                            symbol,
-                            name.text,
-                            target_name,
-                            name.span,
-                        );
+                    if let Some((definition, fixity)) = self.lookup_export(local, &name.text) {
+                        if let Some(fixity) = fixity {
+                            self.add_operator(
+                                &mut exports.operators,
+                                &mut exports.value_sources,
+                                definition,
+                                name.text,
+                                fixity.target_name,
+                                name.span,
+                            );
+                        } else {
+                            self.errors.push(super::ResolveError::invalid_hir(
+                                name.span,
+                                "exported operator has no fixity metadata",
+                            ));
+                        }
                     } else {
                         self.report(ResolveErrorKind::UnknownExport, name.text, name.span);
                     }
                 }
                 ast::ExportRef::Type { name, members } => {
-                    match self.lookup_export_type(&name.text) {
-                        Some(reference) => {
-                            let declaration_id = match reference {
+                    match self.lookup_export_type(local, Namespace::Type, &name.text) {
+                        Some(definition) => {
+                            let declaration_id = match definition.reference {
                                 TypeReference::Named(id) => Some(id),
                                 TypeReference::Builtin(_) => None,
                             };
                             let declaration = declaration_id.and_then(|id| own.get(&id).copied());
-                            let constructors =
-                                self.export_members(declaration, members.as_ref(), &name);
+                            if declaration.is_some_and(|declaration| {
+                                declaration.kind == TypeDeclarationKind::Class
+                            }) {
+                                self.report(ResolveErrorKind::UnknownExport, name.text, name.span);
+                                continue;
+                            }
+                            let constructors = self.export_members(declaration, members.as_ref());
                             let opaque = declaration.is_some_and(|declaration| {
                                 declaration.kind == TypeDeclarationKind::Foreign
                             }) || declaration_id
@@ -104,7 +132,8 @@ impl Resolver {
                             self.add_type(
                                 &mut exports,
                                 TypeExportRequest {
-                                    reference,
+                                    mode: TypeExportMode::Explicit,
+                                    definition,
                                     name: name.text,
                                     name_span: name.span,
                                     is_class: declaration.is_some_and(|declaration| {
@@ -118,15 +147,38 @@ impl Resolver {
                         None => self.report(ResolveErrorKind::UnknownExport, name.text, name.span),
                     }
                 }
+                ast::ExportRef::Class(name) => {
+                    if let Some(definition) =
+                        self.lookup_export_type(local, Namespace::Class, &name.text)
+                    {
+                        self.add_type(
+                            &mut exports,
+                            TypeExportRequest {
+                                mode: TypeExportMode::Explicit,
+                                definition,
+                                name: name.text,
+                                name_span: name.span,
+                                is_class: true,
+                                constructors: None,
+                                opaque: false,
+                            },
+                        );
+                    } else {
+                        self.report(ResolveErrorKind::UnknownExport, name.text, name.span);
+                    }
+                }
                 ast::ExportRef::TypeOperator(name) => {
-                    if let Some(fixity) = self.type_fixities.get(&name.text).cloned() {
+                    if let Some(fixity) = local.type_fixities.get(&name.text).cloned() {
                         let hir::FixityTarget::Type(reference) = fixity.target else {
-                            unreachable!("type fixities always target type declarations")
+                            unreachable!("local type fixities target types");
                         };
                         self.add_type_operator(
                             &mut exports.type_operators,
                             &mut exports.type_sources,
-                            reference,
+                            TypeDefinition {
+                                reference,
+                                defined_in: fixity.defined_in,
+                            },
                             name.text,
                             fixity.target_name,
                             name.span,
@@ -136,10 +188,15 @@ impl Resolver {
                     }
                 }
                 ast::ExportRef::Module(name) => {
-                    self.reexport_module(&name, &mut exports);
+                    if name.text == module_name.text {
+                        self.reexport_local(local, &name, &mut exports);
+                    } else {
+                        self.reexport_module(local, &name, &mut exports);
+                    }
                 }
             }
         }
+        self.check_constructor_exports(types, &exports.types);
         self.check_transitive_exports(
             types,
             declarations,
@@ -175,257 +232,6 @@ impl Resolver {
         })
     }
 
-    fn add_operator(
-        &mut self,
-        operators: &mut Vec<ExportedOperator>,
-        sources: &mut HashMap<String, ModuleId>,
-        symbol: SymbolId,
-        name: String,
-        target_name: String,
-        span: TextRange,
-    ) {
-        match sources.get(&name) {
-            Some(existing) if *existing != symbol.module => {
-                self.report(ResolveErrorKind::ExportConflict, name, span);
-            }
-            Some(_) => {}
-            None => {
-                sources.insert(name.clone(), symbol.module);
-                operators.push(ExportedOperator {
-                    symbol,
-                    name,
-                    target_name,
-                    span,
-                });
-            }
-        }
-    }
-
-    fn add_type_operator(
-        &mut self,
-        operators: &mut Vec<ExportedTypeOperator>,
-        sources: &mut HashMap<String, TypeReference>,
-        reference: TypeReference,
-        name: String,
-        target_name: String,
-        span: TextRange,
-    ) {
-        match sources.get(&name) {
-            Some(existing) if *existing != reference => {
-                self.report(ResolveErrorKind::ExportConflict, name, span);
-            }
-            Some(_) => {}
-            None => {
-                sources.insert(name.clone(), reference);
-                operators.push(ExportedTypeOperator {
-                    reference,
-                    name,
-                    target_name,
-                    span,
-                });
-            }
-        }
-    }
-
-    fn add_value(
-        &mut self,
-        values: &mut Vec<ExportedSymbol>,
-        sources: &mut HashMap<String, ModuleId>,
-        symbol: SymbolId,
-        name: String,
-        span: TextRange,
-    ) {
-        match sources.get(&name) {
-            Some(existing) if *existing != symbol.module => {
-                self.report(ResolveErrorKind::ExportConflict, name, span);
-            }
-            Some(_) => {}
-            None => {
-                sources.insert(name.clone(), symbol.module);
-                values.push(ExportedSymbol { symbol, name, span });
-            }
-        }
-    }
-
-    fn add_type(&mut self, exports: &mut ExportAccumulator, request: TypeExportRequest) {
-        match exports.type_sources.get(&request.name) {
-            Some(existing) if *existing != request.reference => {
-                self.report(
-                    ResolveErrorKind::ExportConflict,
-                    request.name,
-                    request.name_span,
-                );
-            }
-            Some(_) => {}
-            None => {
-                exports
-                    .type_sources
-                    .insert(request.name.clone(), request.reference);
-                exports.types.push(ExportedType {
-                    reference: request.reference,
-                    name: request.name,
-                    name_span: request.name_span,
-                    constructors: request.constructors,
-                    is_class: request.is_class,
-                    opaque: request.opaque,
-                });
-            }
-        }
-    }
-
-    /// Re-exports every name an imported module provides, matching `module X`
-    /// in an export list. The qualified name is the import's alias, or the
-    /// module name when the import has no alias.
-    fn reexport_module(&mut self, name: &ast::Name, exports: &mut ExportAccumulator) {
-        let matches: Vec<hir::Import> = self
-            .imports
-            .iter()
-            .filter(|import| match &import.alias {
-                Some(alias) => alias == &name.text,
-                None => import.module_name == name.text,
-            })
-            .cloned()
-            .collect();
-        if matches.is_empty() {
-            self.report(
-                ResolveErrorKind::UnknownExport,
-                name.text.clone(),
-                name.span,
-            );
-            return;
-        }
-        // A shared import alias (for example the standard library's
-        // `as Exports`) denotes the union of those modules' exports.
-        if matches.len() > 1 && !self.check_reexport_scope(name, &matches) {
-            return;
-        }
-        for import in &matches {
-            let pseudo = import.alias.is_some();
-            for symbol in &import.symbols {
-                if import.fixities.iter().any(|fixity| {
-                    fixity.namespace == hir::FixityNamespace::Value
-                        && fixity.operator == symbol.external_name
-                }) {
-                    continue;
-                }
-                // A real (unaliased) import re-exports names from unqualified
-                // scope, so an ambiguous name is a scope conflict.
-                if !pseudo
-                    && self
-                        .unqualified
-                        .get(&symbol.external_name)
-                        .is_some_and(|symbols| symbols.iter().any(|other| *other != symbol.symbol))
-                {
-                    self.report_conflict(symbol.external_name.clone(), name.span);
-                    continue;
-                }
-                self.add_value(
-                    &mut exports.values,
-                    &mut exports.value_sources,
-                    symbol.symbol,
-                    symbol.external_name.clone(),
-                    name.span,
-                );
-            }
-            for fixity in &import.fixities {
-                match fixity.target {
-                    hir::FixityTarget::Value(symbol) => self.add_operator(
-                        &mut exports.operators,
-                        &mut exports.value_sources,
-                        symbol,
-                        fixity.operator.clone(),
-                        fixity.target_name.clone(),
-                        name.span,
-                    ),
-                    hir::FixityTarget::Type(reference) => self.add_type_operator(
-                        &mut exports.type_operators,
-                        &mut exports.type_sources,
-                        reference,
-                        fixity.operator.clone(),
-                        fixity.target_name.clone(),
-                        name.span,
-                    ),
-                }
-            }
-            for imported in &import.types {
-                if import.fixities.iter().any(|fixity| {
-                    fixity.namespace == hir::FixityNamespace::Type
-                        && fixity.operator == imported.name
-                }) {
-                    continue;
-                }
-                self.add_type(
-                    exports,
-                    TypeExportRequest {
-                        reference: imported.reference,
-                        name: imported.name.clone(),
-                        name_span: name.span,
-                        is_class: false,
-                        constructors: (!imported.constructors.is_empty()).then(|| {
-                            imported
-                                .constructors
-                                .iter()
-                                .map(|(_, symbol)| *symbol)
-                                .collect()
-                        }),
-                        opaque: imported.opaque,
-                    },
-                );
-            }
-        }
-    }
-
-    fn export_members(
-        &mut self,
-        declaration: Option<&hir::TypeDeclaration>,
-        members: Option<&ast::TypeMembers>,
-        name: &ast::Name,
-    ) -> Option<Vec<SymbolId>> {
-        let members = members?;
-        let declaration = declaration?;
-        if members.all {
-            return Some(
-                declaration
-                    .constructors
-                    .iter()
-                    .map(|constructor| constructor.symbol)
-                    .collect(),
-            );
-        }
-        // `Format()` exports the type and none of its constructors.
-        if members.names.is_empty() {
-            return Some(Vec::new());
-        }
-        let mut symbols = Vec::new();
-        for member in &members.names {
-            match declaration
-                .constructors
-                .iter()
-                .find(|constructor| constructor.name == member.text)
-            {
-                Some(constructor) => symbols.push(constructor.symbol),
-                None => self.report(
-                    ResolveErrorKind::UnknownExportDataConstructor,
-                    member.text.clone(),
-                    member.span,
-                ),
-            }
-        }
-        // An explicit constructor list must name every constructor of the type.
-        let missing = declaration
-            .constructors
-            .iter()
-            .any(|constructor| !symbols.contains(&constructor.symbol));
-        if missing {
-            self.report(
-                ResolveErrorKind::TransitiveDctorExportError,
-                name.text.clone(),
-                name.span,
-            );
-        }
-        Some(symbols)
-    }
-
     fn imported_opaque(&self, id: TypeId) -> bool {
         self.imports.iter().any(|import| {
             import
@@ -435,31 +241,53 @@ impl Resolver {
         })
     }
 
-    fn lookup_export(&self, name: &str) -> Option<SymbolId> {
-        if let Some(symbol) = self.globals.get(name) {
-            return Some(*symbol);
+    fn lookup_export(
+        &self,
+        local: &super::interface::Interface,
+        name: &str,
+    ) -> Option<(ValueDefinition, Option<hir::Fixity>)> {
+        if let Some(definition) = local.values.get(name) {
+            return Some((definition.clone(), local.value_fixities.get(name).cloned()));
         }
-        if let Some(symbol) = self.external_globals.get(name) {
-            return Some(*symbol);
+        // The declaration-free Unit facade exposes the raw target primitive.
+        if name == "unit"
+            && let Some(symbol) = self.external_globals.get(name)
+            && let Some(external) = self
+                .externals
+                .iter()
+                .find(|external| external.symbol == *symbol)
+            && let hir::ExternalKind::Intrinsic(hir::Intrinsic::Unit) = external.kind
+        {
+            return Some((
+                ValueDefinition {
+                    symbol: *symbol,
+                    namespace: Namespace::Value,
+                    defined_in: hir::DefinitionOrigin::Intrinsic(hir::Intrinsic::Unit),
+                },
+                None,
+            ));
         }
-        self.unqualified
-            .get(name)
-            .and_then(|symbols| symbols.first().copied())
+        None
     }
 
-    fn lookup_export_type(&self, name: &str) -> Option<TypeReference> {
-        if let Some(id) = self.type_names.get(name) {
-            return Some(TypeReference::Named(*id));
+    fn lookup_export_type(
+        &self,
+        local: &super::interface::Interface,
+        namespace: Namespace,
+        name: &str,
+    ) -> Option<TypeDefinition> {
+        let key = ScopedName::unqualified(namespace, name);
+        if let Some(definition) = local.types.get(&key) {
+            return Some(definition.clone());
         }
-        if let Some(reference) = self
-            .imported_types
-            .get(name)
-            .and_then(|references| references.first().copied())
-        {
-            return Some(reference);
+        // Unit is an explicit target representation boundary, not an imported
+        // source declaration made eligible for arbitrary name reexports.
+        if namespace == Namespace::Type && name == "Unit" {
+            return Some(TypeDefinition {
+                reference: TypeReference::Builtin(hir::BuiltinType::Unit),
+                defined_in: hir::DefinitionOrigin::BuiltinType(hir::BuiltinType::Unit),
+            });
         }
-        // `Unit` is a compiler builtin with no local declaration. `Data.Unit`
-        // re-exports that builtin so `import Data.Unit (Unit)` is the same type.
-        builtin_type(name).map(TypeReference::Builtin)
+        None
     }
 }

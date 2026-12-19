@@ -12,6 +12,8 @@
 
 This document owns kind inference, kind signatures, constructor and synonym legality, and type roles. It also owns the only denotation of a type expression read as a kind, the only primitive constructor kind table, the only kind unifier, the kind recorded for every type unknown, and the checked program-wide kind environment that kind inference and role inference produce together. [Type inference](type-inference.md) owns term checking and consumes those operations; [rows](rows-and-records.md) owns row equations; [classes](classes-and-evidence.md) owns constraint evidence; [primitives](prim.md) owns the `Prim.*` members and their rules, whose kinds are checked here from the registry exactly as a source declaration's are.
 
+Kind inference orders declaration groups over the complete program dependency graph. Imported declarations whose definitions are in that program must finish inference before a later group instantiates them; module input order cannot change the published kind or suppress a superclass kind conflict. Already checked imports outside the program retain their supplied schemes.
+
 A feature module may not keep a private kind table, a private translation from types to kinds, or a private kind compatibility test. Whether a type operation checks kinds must not depend on which module the caller entered through; the kind of a type is one fact with one owner.
 
 ## Background
@@ -27,8 +29,15 @@ TypeExpr = Constructor | Variable | Application
 
 Kind = Builtin(BuiltinType) | Named(TypeId)    # a constructor read as a kind
      | App(Kind, Kind) | Function(Kind, Kind) | Variable(KindVarId)
+     | KindApplication(Kind, Kind)
+     | ForAll { variable, visible, kind: Kind, body: Kind }
+     | Constrained { constraints: [KindConstraint], body: Kind }
+     | SymbolLiteral(String) | IntegerLiteral(IntegerLiteral)
+     | RowEmpty | RowExtend { label, field: Kind, tail: Kind }
 KindScheme = { variables, kind, binders: [KindBinder] }
 KindBinder = { variable, kind }
+KindConstraint = { class_id: TypeId, arguments: [Kind], span }
+KindedType = { ty: Kind, kind: Kind }
 CheckedKindEnv = { kind_schemes: TypeId -> KindScheme, roles: TypeId -> [Role],
                    declaring_module: TypeId -> ModuleId,
                    synonym_templates: TypeId -> { parameters, body } }
@@ -54,6 +63,142 @@ The denotation then has no special case at all: a primitive constructor denotes 
 Roles are ordered from most restrictive to most permissive: `Nominal < Representational < Phantom`. At a nominal parameter, coercion requires type equality; at a representational parameter, it requires a recursive `Coercible` proof; at a phantom parameter, the argument is irrelevant. A role annotation may make an inferred role more restrictive, never more permissive. Role metadata is keyed by resolved type identity in the checked kind environment, including imported declarations.
 
 ## Design
+
+The semantic vocabulary represents argument values and their sorts with the
+same type language. `KindApplication` consumes a quantified kind binder and is
+distinct from ordinary type application. Its argument remains a semantic term,
+including exact literals, quantified and constrained types. A parameter's sort
+checks the argument; the argument's value substitutes into the dependent result.
+An implicit argument survives in the applied term even when the result kind
+does not mention that binder. Instantiation returns those arguments so that
+generalization and checked interfaces can retain their identities.
+
+`KindedType` carries a term and its inferred or elaborated kind; the pair is not
+a certificate that source checking succeeded. The common typed-equation
+operation checks the supplied kind and value equations in one graph and rolls
+both back on failure. Its error retains whether the kind or value equation
+failed, so consumers do not misclassify a value failure as a source kind error.
+Argument application likewise rolls back failed sort equations, and malformed
+non-quantified heads are errors. The producer still owns input sorting, source
+scope formation, generalization and the decision to
+instantiate rather than perform directional subsumption. All variable ids in
+one operation belong to that solver; imported schemes use the joint closure
+before participating. The solver records producer-supplied variable sorts and
+transports them through freshening and interface closure. The raw pair-equation
+helper trusts input sorting and does not validate every resulting binding
+against that registry. It remains an equation primitive.
+
+The separate `validate_kinded` operation checks an alias-free resolved semantic
+term, its claimed kind, reachable metadata and every live binding in the current
+solver graph. `unify_checked_kinded` checks both inputs before solving the kind
+and value equations, then checks resulting bindings. Checked argument application
+and instantiation retain and validate synthesized arguments, including unused
+ones. These operations roll back the complete solver state on failure. They
+check the current state; they do not certify subsequent unchecked mutations or
+unrelated unbound cells. Missing explicit kind applications are malformed input,
+not invitations to synthesize missing evidence. Constraint kind arguments remain
+distinct from ordinary arguments and participate in all shared operations.
+
+Constructor schemas are imported through lexical closure and checked for sort
+correctness. Missing or malformed context metadata retains its cause as
+`InvalidContext`, without an official source error code. Resolved declaration
+identity and class entailment remain producer obligations. Source scope formation,
+directional subsumption, generalization and checked-interface publication still
+need their own contracts. The declaration-kind producer now checks provisional
+normalized kind terms through the same semantic rules before generalization.
+This source context synthesizes and retains implicit arguments: local heads
+share live solver cells, while imported heads use lexical closure. The checked
+input context still requires explicit arguments. Original source checking
+retains the separate obligation to reject ill-sorted arguments erased by synonym
+expansion. Term inference does not yet produce the full semantic input this
+checker requires; declaration-level integration does not establish KN-09.
+
+Quantified equality follows the existing alpha-equivalence contract. The
+name-sensitive native observations and their compatibility boundary are recorded
+in [DEC-28](../../../decision/DEC-28-alpha-equivalent-quantified-kinds.md).
+
+Every binding entry point poses an equation through the same substitution
+owner. Direct binding cannot overwrite an existing solution, solve a rigid
+variable, or hide a cycle behind an alias. The solver checks allocated, live
+free identities. Binding an older cell promotes flexible dependencies and their
+recorded kinds together; a younger rigid dependency rejects the equation.
+Promotion changes are planned before any state is written.
+
+Scope entry creates a unique nested lifetime and a complete checkpoint. Scope
+exit resolves explicit exports and promotes their flexible dependencies to the
+parent. A free local rigid cannot be exported; a binder enclosed in a semantic
+`ForAll` remains lexical. Failed exit and aborted scopes restore substitution,
+sorts, rigidity, levels, lifetimes and allocation counters. Expired identities
+are invalid even inside a later sibling scope at the same depth. The producer
+keeps checkpoints in their originating solver, discards child checkpoints
+after rollback, and enters/exits scopes at semantic abstraction boundaries.
+The solver checks nesting and lifetime within that namespace; raw template
+closing and freshening are not certificates of checked scope formation.
+
+Quantified equation comparison alpha-renames both lexical bodies to one fresh
+local rigid, after checking binder sorts. The entire comparison rolls back on
+failure. It never reads a lexical binder as an equal-numbered solver cell.
+Quantified denotation exports the complete `ForAll`, so its bound identities
+remain abstracted. A scratch signature check retains newly allocated identity,
+sort, rigidity and lifetime facts together when it rolls back old-cell equations.
+These are common equation and lifetime operations; source declaration
+generalization and directional subsumption still require their own semantic
+evidence before checked publication.
+
+Leading `forall` binders in standalone data, newtype and type synonym kind
+signatures scope over that declaration's definition, with the sorts recorded
+by the signature checker. Definition parameters shadow those names. Nested
+quantifiers stay local to their kind expression, and standalone class kind
+binders do not introduce source variables into member signatures. A binder
+never escapes into a sibling declaration. The source reference check and the
+definition kind check use the same declaration-scope rule; retaining a name
+without its checked binder identity and sort is insufficient.
+
+The source type context records both a bound type value and its kind. Inferring
+the kind of a variable reads the second component; denoting that variable in a
+kind annotation reads the first. For `forall (k :: Type) (a :: k)`, `k` is a
+rigid value of kind Type, and `a` has kind that value, not Type. A later use
+cannot solve `k` to Type merely because an arrow or a monomorphic constructor
+requires it. Every annotation uses the same scoped identities, including
+nested quantifiers and ascriptions. Source checking restores the outer context
+on leaving a quantifier. Declaration parameter annotations are checked in the
+outer signature scope before the visible parameters are bound for the body.
+The source checker implements this paired context; retaining its semantic
+applications through term checking remains an integration obligation.
+
+Every nested quantified binder retains its sort, including when its body does
+not mention the binder. The sort is outside the binder's own lexical scope and
+may mention earlier binders. Resolution, substitution, occurrence checks,
+free-variable collection and checked interface closing preserve both that
+scope and the dependent identities. Equality compares binder sorts before
+comparing bodies under the same bound identity. An absent source annotation
+introduces an inference sort; it does not prescribe Type.
+
+Kind denotation preserves values as well as constructor identities. A string
+literal inside `K "foo"` is the symbol value `"foo"`, whose sort is `Symbol`;
+it is not the `Symbol` constructor. Mathematical integer literals likewise
+retain their exact values, independently of the runtime `Int` range. Distinct
+literal arguments make distinct kind applications. The common kind solver,
+substitution and quantified-scope operations must preserve these identities.
+
+Transparent synonyms in kind positions use the same capture-avoiding expansion
+as type positions, with the program's resolved declaration environment. This
+applies to declaration parameters and results, quantified binder annotations,
+explicit ascriptions and imported aliases. Normalization does not discharge
+source checking: the producer retains the written arguments and checks their
+sorts even when substitution discards them. Only surviving synonym applications
+owe saturation after substitution. Expansion or malformed-input failures are
+diagnostics, never successful default kinds. A failed quantified denotation
+restores its enclosing lexical bindings; allocated identities remain fresh.
+
+Implicit kind applications also carry type identity. The source CST has no
+kind-application syntax node, but semantic elaboration must retain each use's
+implicit arguments through polymorphic instantiation, equality and instance
+comparison. A type variable used at two independently instantiated kinds is
+not automatically the same applied type. Erasure is valid only after these
+obligations have been checked; a substitution over result kinds alone does not
+replace the evidence. The current missing per-use applications are an explicit
+implementation gap recorded in [kind normal forms](../../../implementation/frontend/kind-normal-forms.md).
 
 Record shorthand and an explicit `Record row` application use the same
 primitive kind contract. Infer the row's shared field kind and tail once, then
@@ -150,7 +295,7 @@ bind_type_variable(variable, ty, span):          # the inference-side rule
     report KindsDoNotUnify at the offending application when they differ
 ```
 
-Kind inference traverses source type applications and constructs the separate `Kind::App` structure used inside kinds. It instantiates quantified kind variables implicitly rather than retaining `KindApplication` in the source type spine. Unification compares constructors by resolved identity and decomposes applications; `forall` comparison uses instantiation or skolemization according to direction. Before role walking, synonym applications are expanded with capture-avoiding substitution: aliases are transparent and cannot add nominality, including when an imported alias occurs inside a data or newtype field. Synonym cycles are rejected by kind checking; role analysis must also terminate conservatively if it is invoked while such an error is present. Role walking respects quantified binders, marks constraint arguments nominal, and consults the current fixed-point role map for known constructors. Missing role metadata on an unknown constructor is treated as nominal by the walker so an absent interface cannot make a coercion more permissive. Errors identify the smallest offending application, binder, or annotation.
+Kind inference traverses source type applications and constructs the separate `Kind::App` structure used inside kinds. Source CST has no kind-application node. Instantiation must nevertheless retain the synthesized arguments in semantic types until type checking explicitly discharges them; keeping them only in a kind equation loses type identity. The current inference representation does not yet meet this requirement, as recorded under KN-09 in [kind normal forms](../../../implementation/frontend/kind-normal-forms.md). Unification compares constructors by resolved identity and decomposes applications; `forall` comparison uses instantiation or skolemization according to direction. Before role walking, synonym applications are expanded with capture-avoiding substitution: aliases are transparent and cannot add nominality, including when an imported alias occurs inside a data or newtype field. Synonym cycles are rejected by kind checking; role analysis must also terminate conservatively if it is invoked while such an error is present. Role walking respects quantified binders, marks constraint arguments nominal, and consults the current fixed-point role map for known constructors. Missing role metadata on an unknown constructor is treated as nominal by the walker so an absent interface cannot make a coercion more permissive. Errors identify the smallest offending application, binder, or annotation.
 
 The same unifier serves annotations, instance heads, and inference bindings, so a kind that is accepted in one position cannot be rejected in another. `kind_of_type` reads the kind of a resolved inference type through that substitution; it never falls back to a per-module table. Where a primitive is concerned, the denotation and the primitive kind table are read from the same place, which is what keeps `Row`, `Record`, `Array`, and `Function` meaning one thing in an annotation, in a constraint argument, and in a coerced boundary.
 
@@ -183,6 +328,18 @@ In a program where `ModuleA` declares `data Box :: Type -> Type` and `ModuleB` u
 
 ## Boundaries and interfaces
 
+Checked constructor kind schemes belong to their producer's solver namespace.
+Consumers instantiate them through the kind owner's joint lexical closure,
+including quantified parameters, nested binders and binder sorts. Substituting
+fresh consumer variables directly into producer-numbered binders can capture
+them; reading the producer numbers through consumer substitutions can also
+invent solutions. The shared instantiation operation retains the complete
+variable and binder metadata and rejects an unquantified free variable before
+allocating a consumer instance. The producer must publish zonked schemes;
+source quantification and binder-order checks remain the producer's contract.
+Consumers report malformed scheme metadata at the original use range before
+recovering. Constructor metadata retains its source range for these checks.
+
 Closing kinds for a checked value interface preserves lexical `forall` scopes.
 Solver substitutions resolve only free variables, including variable chains;
 a lexical binder shadows an equal numeric solver identity. Kind resolution and
@@ -196,7 +353,7 @@ P5 consumes normalized resolved HIR and emits a checked kind environment for ter
 
 ## Open questions and future work
 
-The `Coercible` solver kind-checks a constraint when it picks the constraint up, using the shared denotation and solver above. A representational polykind pair and an expression ascription report `KindsDoNotUnify` at typecheck; a phantom polykind coercion is accepted. `data Wrap :: Box Type -> Type` keeps that application as the parameter kind. A nullary constructor is accepted, and using the parameter where kind `Type` is required is `KindsDoNotUnify`, matching `purs` 0.15.16. Official's CST has no kind-application node — its kind checker synthesizes `KindApp` while instantiating a polymorphic kind — and this compiler performs the same instantiation in the kind solver without retaining `KindApplication` in the source type spine. The source forms that do name a kind or type explicitly, `forall @a b .`, `t :: k`, and the visible type application `e @T`, are separate nodes with their own lowering. The type checker checks `e @T` against the quantifier's kind. This kind pass names an undefined type variable in that argument and does not solve the argument against kind `Type`. A `Symbol` argument, a higher-kinded argument, and a leading quantified kind such as `forall a. a -> a` are checked by that equation, and a mismatch is `KindsDoNotUnify`. A visible binder that the result type does not mention stays quantified, so the local forms `identityCheck @Id` and `constCheck @(Const Int)` type-check. Each use of a polykinded constructor instantiates its kind variable, and the parameters of one use share that variable. The [Phase 4 acceptance review](../../../implementation/frontend/phase-4-acceptance.md) now checks `passing/4500.purs` and `passing/4535.purs` against the locked library: both compile, validate and execute with exit 0. Their public library dependencies are included in that evidence. `passing/VTAsClassHeads.purs` type-checks. The kind requirements of the `Prim.RowList`, `Prim.Symbol`, `Prim.Int`, and `Prim.TypeError` members are specified in [primitives](prim.md) and are checked here from the registry. Where the current type language reaches a form the shared model already defines, the model stays as the target and the gap is recorded as implementation coverage. Role implementation coverage belongs in [DEC-04](../../../decision/DEC-04-official-test-suite-roadmap.md) and the [roles and coercions acceptance record](../../../implementation/frontend/roles-and-coercions.md); `Coercible` constraint solving and evidence are specified in [classes and evidence](classes-and-evidence.md).
+The `Coercible` solver kind-checks a constraint when it picks the constraint up, using the shared denotation and solver above. A representational polykind pair and an expression ascription report `KindsDoNotUnify` at typecheck; a phantom polykind coercion is accepted. `data Wrap :: Box Type -> Type` keeps that application as the parameter kind. A nullary constructor is accepted, and using the parameter where kind `Type` is required is `KindsDoNotUnify`, matching `purs` 0.15.16. Official's CST has no kind-application node — its kind checker synthesizes `KindApp` while instantiating a polymorphic kind — and this compiler currently instantiates in the kind solver while dropping the semantic application evidence. This is an implementation gap under KN-09, even though the source CST correctly has no kind-application node. The source forms that do name a kind or type explicitly, `forall @a b .`, `t :: k`, and the visible type application `e @T`, are separate nodes with their own lowering. The type checker checks `e @T` against the quantifier's kind. This kind pass names an undefined type variable in that argument and does not solve the argument against kind `Type`. A `Symbol` argument, a higher-kinded argument, and a leading quantified kind such as `forall a. a -> a` are checked by that equation, and a mismatch is `KindsDoNotUnify`. A visible binder that the result type does not mention stays quantified, so the local forms `identityCheck @Id` and `constCheck @(Const Int)` type-check. Each use of a polykinded constructor instantiates its kind variable, and the parameters of one use share that variable. The [Phase 4 acceptance review](../../../implementation/frontend/phase-4-acceptance.md) now checks `passing/4500.purs` and `passing/4535.purs` against the locked library: both compile, validate and execute with exit 0. Their public library dependencies are included in that evidence. `passing/VTAsClassHeads.purs` type-checks. The kind requirements of the `Prim.RowList`, `Prim.Symbol`, `Prim.Int`, and `Prim.TypeError` members are specified in [primitives](prim.md) and are checked here from the registry. Where the current type language reaches a form the shared model already defines, the model stays as the target and the gap is recorded as implementation coverage. Role implementation coverage belongs in [DEC-04](../../../decision/DEC-04-official-test-suite-roadmap.md) and the [roles and coercions acceptance record](../../../implementation/frontend/roles-and-coercions.md); `Coercible` constraint solving and evidence are specified in [classes and evidence](classes-and-evidence.md).
 
 ## References
 
@@ -328,7 +485,7 @@ What remains, and what the next wave owns:
   does not count it. Remeasured 2026-10-22: L3 stayed 50/50, L4 stayed 59/59,
   and L5 stayed 101/101.
 - Three signatures in the code map above differ from what is exported.
-  `denote_kind` returns `Option<Kind>` so an unlowered type operator chain is a
+  `denote_kind` returns `Result<Kind, KindDenotationError>` so an unlowered type operator chain is a
   reported error rather than a fabricated kind; `infer_roles_fixed_point` takes no
   separate foreign-role-signature argument, because a foreign declaration's roles
   come from its own `type role` annotation; and `check_module` has no `local` flag,

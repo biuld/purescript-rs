@@ -37,6 +37,7 @@ impl Checker {
                     .constructor_info
                     .entry(constructor.symbol)
                     .or_insert_with(|| ConstructorInfo {
+                        span: constructor.span,
                         symbol: constructor.symbol,
                         name: constructor.name.clone(),
                         type_id: declaration.id,
@@ -56,8 +57,11 @@ impl Checker {
         for constructor in constructors {
             let mut variables = HashMap::new();
             let mut arguments = Vec::new();
-            let parameter_kinds =
-                self.type_argument_kinds(constructor.type_id, constructor.parameters.len());
+            let parameter_kinds = self.type_argument_kinds(
+                constructor.type_id,
+                constructor.parameters.len(),
+                constructor.span,
+            );
             for (index, parameter) in constructor.parameters.iter().enumerate() {
                 let variable = self.fresh();
                 if let InferType::Variable(id) = variable {
@@ -181,16 +185,16 @@ impl Checker {
                     }
                 }
             }
-            hir::ExprKind::Integer(text) => match parse_int_literal(text) {
+            hir::ExprKind::Integer(text) => match psrs_span::IntegerLiteral::parse(text) {
                 Some(value) => (
                     InferredExprKind::Integer(value),
                     InferType::Constructor(TypeConstructor::Int),
                 ),
                 None => {
                     self.state.errors.push(TypeCheckError::new(
-                        TypeCheckErrorKind::IntegerOutOfRange,
+                        TypeCheckErrorKind::InvalidHir,
                         span,
-                        format!("integer literal `{text}` is outside the signed 32-bit range"),
+                        format!("integer literal `{text}` has invalid source syntax"),
                     ));
                     return None;
                 }
@@ -257,7 +261,7 @@ impl Checker {
                 })?
             }
             hir::ExprKind::RecordUpdate { expression, fields } => {
-                self.infer_record_update(expression, fields, span)?
+                self.infer_record_update(expression, fields, span, None)?
             }
             hir::ExprKind::FieldAccess { expression, field } => {
                 self.infer_field_access(expression, field, span)?
@@ -284,6 +288,14 @@ impl Checker {
                     TypeCheckErrorKind::UnloweredOperator,
                     span,
                     "operator syntax must be lowered before type checking",
+                ));
+                return None;
+            }
+            hir::ExprKind::Do { .. } | hir::ExprKind::Ado(_) => {
+                self.state.errors.push(TypeCheckError::new(
+                    TypeCheckErrorKind::InvalidHir,
+                    span,
+                    "sequencing syntax survived P4 desugaring",
                 ));
                 return None;
             }
@@ -377,20 +389,5 @@ impl Checker {
 
 /// Decimal and hexadecimal integer literals, within signed 32-bit `Int`.
 pub(super) fn parse_int_literal(text: &str) -> Option<i32> {
-    let (sign, digits) = if let Some(digits) = text.strip_prefix('-') {
-        (-1i64, digits)
-    } else if let Some(digits) = text.strip_prefix('+') {
-        (1, digits)
-    } else {
-        (1, text)
-    };
-    let magnitude = if let Some(hexadecimal) = digits
-        .strip_prefix("0x")
-        .or_else(|| digits.strip_prefix("0X"))
-    {
-        i64::from_str_radix(hexadecimal, 16).ok()?
-    } else {
-        digits.parse::<i64>().ok()?
-    };
-    i32::try_from(magnitude.checked_mul(sign)?).ok()
+    psrs_span::IntegerLiteral::parse(text)?.to_i32()
 }

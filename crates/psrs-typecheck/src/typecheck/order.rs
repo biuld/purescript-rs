@@ -54,6 +54,16 @@ fn collect_globals(expression: &hir::Expr, out: &mut Vec<SymbolId>) {
 
 fn collect_globals_inner(expression: &hir::Expr, out: &mut Vec<SymbolId>) {
     match &expression.kind {
+        hir::ExprKind::Do {
+            function,
+            value,
+            continuation,
+        } => {
+            for child in [function, value, continuation] {
+                collect_globals(child, out);
+            }
+        }
+        hir::ExprKind::Ado(plan) => plan.visit(|child| collect_globals(child, out)),
         hir::ExprKind::Local(_)
         | hir::ExprKind::Integer(_)
         | hir::ExprKind::Number(_)
@@ -102,12 +112,9 @@ fn collect_globals_inner(expression: &hir::Expr, out: &mut Vec<SymbolId>) {
             operands,
             operators,
         } => {
-            out.extend(
-                operators
-                    .iter()
-                    .filter(|operator| operator.local.is_none())
-                    .map(|operator| operator.symbol),
-            );
+            for operator in operators {
+                collect_globals(&operator.function, out);
+            }
             for operand in operands {
                 collect_globals(operand, out);
             }
@@ -115,9 +122,7 @@ fn collect_globals_inner(expression: &hir::Expr, out: &mut Vec<SymbolId>) {
         hir::ExprKind::OperatorSection {
             operator, operand, ..
         } => {
-            if operator.local.is_none() {
-                out.push(operator.symbol);
-            }
+            collect_globals(&operator.function, out);
             collect_globals(operand, out);
         }
         hir::ExprKind::Application(function, argument) => {

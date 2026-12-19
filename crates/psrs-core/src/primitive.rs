@@ -79,6 +79,16 @@ fn rewrite_inner(
     primitives: &HashMap<SymbolId, Intrinsic>,
     fresh: &mut FreshLocals,
 ) -> Result<(), &'static str> {
+    // Linking runs after P7. Elaborate a saturated primitive directly rather
+    // than introducing immediately applied closures that no Core pass will
+    // subsequently reduce. Operand expressions retain source evaluation order.
+    if let Some((intrinsic, mut arguments, span)) = saturated_primitive(expression, primitives) {
+        for argument in &mut arguments {
+            rewrite(argument, types, primitives, fresh)?;
+        }
+        *expression = primitive_value(intrinsic, arguments, expression.ty, span);
+        return Ok(());
+    }
     match &mut expression.kind {
         ExprKind::Global(symbol) => {
             if let Some(intrinsic) = primitives.get(symbol) {
@@ -188,4 +198,30 @@ fn rewrite_inner(
         | ExprKind::Trap => {}
     }
     Ok(())
+}
+
+fn saturated_primitive(
+    expression: &Expr,
+    primitives: &HashMap<SymbolId, Intrinsic>,
+) -> Option<(Intrinsic, Vec<Expr>, TextRange)> {
+    let mut head = expression;
+    let mut arguments = Vec::new();
+    while let ExprKind::Application(function, argument) = &head.kind {
+        arguments.push(argument.as_ref());
+        head = function;
+    }
+    let ExprKind::Global(symbol) = &head.kind else {
+        return None;
+    };
+    let intrinsic = *primitives.get(symbol)?;
+    if arguments.len() != usize::from(intrinsic.descriptor().arity) {
+        return None;
+    }
+    // Preserve the operation occurrence's provenance, including when P7 has
+    // inlined it from another source. Operand spans remain on the operands.
+    Some((
+        intrinsic,
+        arguments.into_iter().rev().cloned().collect(),
+        head.span,
+    ))
 }

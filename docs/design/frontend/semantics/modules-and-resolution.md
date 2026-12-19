@@ -34,6 +34,14 @@ qualified, selective, or hidden, and exports can re-export imported
 declarations. Stable identities let later passes refer to declarations
 without repeating name lookup.
 
+Type names and data-constructor names occupy separate namespaces: a
+constructor of one data type may share the name of another data or newtype
+declaration, in either declaration order. A class name conflicts with both a
+type name and a constructor name. Duplicate constructors, duplicate type
+names and duplicate class names remain errors; classes retain the specific
+`DuplicateTypeClass` code. Declaration planning owns these collision checks,
+and imports and exports retain the distinct type and constructor identities.
+
 The function arrow `(->)` is builtin. `(~>)` is an ordinary type-operator alias:
 bare and infix uses require a declaration or visible import, including the
 alias's target identity. Missing or hidden aliases report `UnknownName`; neither
@@ -72,6 +80,102 @@ the combined scope by the same qualified lookup relation and reports
 
 Unqualified lookup combines local declarations and permitted imports and
 rejects ambiguity.
+
+HIR retains the original import form as `ImportKind` (`Implicit`, `Explicit`,
+or `Hiding`), independently of qualification and the selected member set. The
+source import list owns this fact. Two imports can enumerate identical members
+and still have different introductions; repeated explicit imports must remain
+separate records. A hiding import keeps the hiding form even though its
+remaining members participate as implicit introductions in conflict selection.
+
+The shared selection relation groups introductions by their canonical defining
+origin, independently of alias target identity. With one defining origin the
+name is unique. With several origins, exactly one nonimplicit introduction can
+win and produce `ScopeShadowing`; otherwise selection reports `ScopeConflict`.
+Multiplicity is retained before this decision. Local and explicit introductions
+do not form a priority ranking. Qualification selects a scope key, and value,
+constructor, ordinary type, class and both operator namespaces remain distinct.
+The relation rejects a namespace mismatch or inconsistent targets for the same
+canonical definition without changing prior scope state. Operator introductions
+retain their fixity payload; the relation checks its target, namespace and
+origin and rejects inconsistent attributes for one canonical alias, including
+introductions through different qualifiers. An invalid insertion leaves both
+qualified selections and canonical-definition validation state unchanged. Consumers
+use the selected payload rather than looking up attributes by target or
+spelling again. Producers still own
+the correctness of defining-origin and source-location metadata.
+
+A failed selection publishes its diagnostic at the current use. Independent
+declarations and namespaces retain their separate conflicts; a module-wide
+name cache must not suppress a later failure's diagnostic. Expression traversal
+may stop at its first failure, but every failed declaration must retain an
+explanation before the stage reports it as rejected.
+
+Concrete class export syntax remains distinct from ordinary type export syntax
+through CST and AST. CST retains the `class` keyword range; AST retains the
+unresolved class name and its category. P3 filters the local class declaration
+interface for an explicit class reference.
+
+Explicit name exports filter locally declared members; they do not select from
+import scope. An imported value, type, class or operator must be reexported by a
+module reference. A locally declared alias of an imported target is local and
+can be exported. Filtering a local export does not itself emit scope-shadowing
+warnings. The compiler-owned `Unit`/`unit` facade retains its explicit target
+primitive boundary.
+
+Module references use the shared scope relation to select names and fixity
+metadata, retaining introduction multiplicity. An unaliased module reference
+extracts from unqualified scope, so a local value can replace an open import in
+the reexport. Constructors remain attached to their selected parent type:
+shadowing the type or its constructor removes unrelated constructor exports.
+Repeated import filters merge the surviving constructor sets.
+
+Namespace lookup and export assembly are distinct contracts. Native reexport
+assembly rejects adding an ordinary type after a same-spelling class, while
+adding a class has no inverse check. One module reference assembles types, type
+operators, then classes; successive module references retain source order.
+Self unions bypass this cross-category check. This is the official `ReExport`
+versus self-union boundary, not a collapse of type and class namespaces. It
+allows the valid local/imported coexistence forms while retaining the official
+`ExportConflictClassAndType` rejection.
+
+A `module Current` export referring to the current module exposes the complete
+local declaration interface, using the same interface builder as an implicit
+export list. It includes local values, foreign values, types and constructors,
+classes and methods, and locally declared value/type operator aliases. The
+alias belongs to this interface even when its target is imported or builtin;
+ownership is determined by the alias declaration, not by the target ID. Other
+imported names remain hidden unless independently exported. Self exports
+are elaborated after explicit name references have filtered the interface.
+Within each namespace they use a left-biased union: an existing explicit or
+earlier module export keeps its entry. An explicit constructor filter therefore
+survives a self export in either source order. Repeated explicit type exports
+combine their constructor sets before module elaboration. Imported module
+exports retain their ordinary conflict checks, so reversing two module exports
+can change whether a conflict is reported. All forms retain transitive-export
+checks and introduce no graph edge for a self reference.
+
+Constructor completeness is checked on the merged export interface: a nonempty
+constructor set must expose all constructors of its local type. Separate
+references such as `T(A), T(B)` can satisfy this jointly. Resolving one reference
+checks that its named constructors exist; it does not require that reference
+alone to expose the complete set. Empty constructor filters remain valid.
+
+Import metadata preserves every member's namespace and canonical defining
+origin independently of its target identity. The interface producer owns these
+facts; downstream reexports copy them without guessing from a name or target ID.
+Primitive interfaces may expose one identity in both the type and class
+namespaces; importing one entry does not import the other.
+
+P3 publishes warnings in its pass output, separately from checked modules and
+errors. Partial resolution retains warnings even when a later name prevents a
+module from being published as checked. Each actual shadowing use or reexport
+emits `ScopeShadowing` at the first implicit introduction span, including an
+implicit facade path to the winning canonical declaration. Merely declaring a
+local member or filtering its explicit export emits no such warning. Driver
+warning-aware resolution, checking, lenient checks, compilation and diagnosis
+carry the P3 code/stage and source identity; trusted-prefix conversion rebases
+caller warnings and hides library warnings at the existing public boundary.
 
 Instance dictionary names follow the module's declared-identifier conflict
 rules: a named instance may not reuse another instance name, and a named
@@ -136,6 +240,12 @@ Unqualified fixity targets use the same ambiguity checks as ordinary
 references, and qualified targets resolve through the named import and alias.
 Builtin `Prim.Function` and `Prim.Int` references stay builtins through the
 same interface path and are not assigned declaration `TypeId`s.
+
+Raw symbolic bootstrap operators obtain complete fixity metadata from the
+intrinsic registry. Source aliases retain their own declared attributes;
+backticked identifier applications use the syntax's associativity and
+precedence. Missing symbolic fixity metadata is an error rather than a
+spelling-based default.
 
 An explicit export of a value operator alias requires the alias's target to be
 exported too, but only when that target is declared in the exporting module.

@@ -148,7 +148,7 @@ impl Projector<'_> {
             .table
             .product_labels(repr)
             .ok_or_else(|| "record representation has no labels".to_string())?;
-        let Some(core_fields) = self.module.record_fields(id) else {
+        let Some(core_fields) = self.module.record_projection_fields(id) else {
             return Err("record type changed during projection".into());
         };
         if labels.len() != stored.len() {

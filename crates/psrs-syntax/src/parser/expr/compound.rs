@@ -292,8 +292,15 @@ impl<'a> Parser<'a> {
         })
     }
 
-    pub(super) fn parse_do(&mut self, is_ado: bool) -> Result<Expr, ParseError> {
+    pub(super) fn parse_do(
+        &mut self,
+        is_ado: bool,
+        qualifier: Option<psrs_cst::DoQualifier>,
+    ) -> Result<Expr, ParseError> {
         let do_keyword_span = self.bump().span;
+        let start = qualifier
+            .as_ref()
+            .map_or(do_keyword_span.start, |q| q.module.span.start);
         let layout_start_span = self.consume_layout(LayoutTokenKind::LayoutStart)?.span;
         let mut statements = Vec::new();
         loop {
@@ -369,6 +376,7 @@ impl<'a> Parser<'a> {
             .unwrap_or(layout_end_span.end);
         Ok(Expr {
             kind: ExprKind::Do {
+                qualifier,
                 do_keyword_span,
                 layout_start_span,
                 statements,
@@ -376,7 +384,7 @@ impl<'a> Parser<'a> {
                 in_keyword_span,
                 result,
             },
-            span: TextRange::new(do_keyword_span.start, end),
+            span: TextRange::new(start, end),
         })
     }
 }

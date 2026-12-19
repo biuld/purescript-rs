@@ -15,9 +15,9 @@ pub(super) fn resolve_instance(
     let context = instance
         .context
         .into_iter()
-        .map(|constraint| resolver.resolve_type(constraint))
+        .map(|constraint| resolver.resolve_constraint(constraint))
         .collect::<Option<Vec<_>>>()?;
-    let head = resolver.resolve_type(instance.head)?;
+    let head = resolver.resolve_constraint(instance.head)?;
     let Some(class_id) = head_class_id(&head) else {
         resolver.errors.push(ResolveError::invalid_hir(
             instance.span,

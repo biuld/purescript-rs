@@ -1,0 +1,31 @@
+[
+  {
+    "name": "same-name",
+    "source": "module Main where\nimport Prelude\nimport Defs (Proxy(..), keep)\nbad :: forall (g :: forall (s :: Symbol). Type). Proxy g -> Proxy g\nbad = keep\nmain :: Int\nmain = 42\n",
+    "support": "module Defs where\ndata Proxy a = Proxy\nkeep :: forall (g :: forall (s :: Symbol). Type). Proxy g -> Proxy g\nkeep x = x\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "consumer-alpha",
+    "source": "module Main where\nimport Prelude\nimport Defs (Proxy(..), keep)\nbad :: forall (g :: forall (t :: Symbol). Type). Proxy g -> Proxy g\nbad = keep\nmain :: Int\nmain = 42\n",
+    "support": "module Defs where\ndata Proxy a = Proxy\nkeep :: forall (g :: forall (s :: Symbol). Type). Proxy g -> Proxy g\nkeep x = x\n",
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "both-alpha",
+    "source": "module Main where\nimport Prelude\nimport Defs (Proxy(..), keep)\nbad :: forall (g :: forall (t :: Symbol). Type). Proxy g -> Proxy g\nbad = keep\nmain :: Int\nmain = 42\n",
+    "support": "module Defs where\ndata Proxy a = Proxy\nkeep :: forall (g :: forall (t :: Symbol). Type). Proxy g -> Proxy g\nkeep x = x\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  }
+]

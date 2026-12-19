@@ -8,13 +8,31 @@ pub fn check_program_lenient(sources: &[(&str, &str)]) -> Result<(), Vec<Program
     resolve_program_lenient(sources).map(|_| ())
 }
 
+/// Returns P3 warnings from successful lenient resolution.
+pub fn check_program_lenient_with_warnings(
+    sources: &[(&str, &str)],
+) -> Result<Vec<ProgramWarning>, Vec<ProgramDiagnostic>> {
+    resolve_program_lenient(sources).map(|(_, warnings)| warnings)
+}
+
 /// Resolves a lenient program and then kind-checks every module that resolved.
 /// Missing support libraries still produce resolution diagnostics, but a module
 /// that resolves without them is kind-checked, so the M3 layer is measurable
 /// against the corpus.
 pub fn check_program_kinds_lenient(sources: &[(&str, &str)]) -> Result<(), Vec<ProgramDiagnostic>> {
+    check_program_kinds_lenient_with_warnings(sources).map(|_| ())
+}
+
+/// Returns P3 warnings while retaining the lenient diagnostic checks.
+pub fn check_program_kinds_lenient_with_warnings(
+    sources: &[(&str, &str)],
+) -> Result<Vec<ProgramWarning>, Vec<ProgramDiagnostic>> {
     let mut errors = Vec::new();
-    let resolved = desugar_resolved(resolve_partial(sources, &mut errors), &mut errors);
+    let mut warnings = Vec::new();
+    let resolved = desugar_resolved(
+        resolve_partial(sources, &mut errors, &mut warnings),
+        &mut errors,
+    );
     // One program-level run over the modules that resolved. A module whose
     // import could not be satisfied has no resolved module to depend on, so the
     // run stays closed over the type declarations it can see.
@@ -31,7 +49,7 @@ pub fn check_program_kinds_lenient(sources: &[(&str, &str)]) -> Result<(), Vec<P
         });
     }
     if errors.is_empty() {
-        Ok(())
+        Ok(warnings)
     } else {
         Err(errors)
     }
@@ -48,8 +66,19 @@ pub fn check_program_kinds_lenient(sources: &[(&str, &str)]) -> Result<(), Vec<P
 /// desugars and kind checks, so a type error is never attributed to a module
 /// that failed an earlier stage.
 pub fn check_program_types_lenient(sources: &[(&str, &str)]) -> Result<(), Vec<ProgramDiagnostic>> {
+    check_program_types_lenient_with_warnings(sources).map(|_| ())
+}
+
+/// Returns P3 warnings while retaining the lenient diagnostic checks.
+pub fn check_program_types_lenient_with_warnings(
+    sources: &[(&str, &str)],
+) -> Result<Vec<ProgramWarning>, Vec<ProgramDiagnostic>> {
     let mut errors = Vec::new();
-    let resolved = desugar_resolved(resolve_partial(sources, &mut errors), &mut errors);
+    let mut warnings = Vec::new();
+    let resolved = desugar_resolved(
+        resolve_partial(sources, &mut errors, &mut warnings),
+        &mut errors,
+    );
     let (checked_kinds, kind_diagnostics) = psrs_kind::check_program(&resolved);
     let failed_kind_modules = kind_failure_modules(&kind_diagnostics);
     for error in kind_diagnostics {
@@ -99,6 +128,8 @@ pub fn check_program_types_lenient(sources: &[(&str, &str)]) -> Result<(), Vec<P
         .collect::<HashMap<_, _>>();
 
     let mut value_interfaces = HashMap::new();
+    let mut instance_interfaces = HashMap::new();
+    let mut checked_definitions = HashMap::new();
     let mut checked = HashSet::new();
     let mut slots = module_table(&resolved, None, |module| Some(module.clone()));
     for source in typecheck_order(&dependencies) {
@@ -129,6 +160,16 @@ pub fn check_program_types_lenient(sources: &[(&str, &str)]) -> Result<(), Vec<P
             &instance_sets,
             &exported_instances,
         );
+        let checked_instances = imported_instances
+            .iter()
+            .filter_map(|instance| {
+                instance_interfaces.get(&instance.symbol).map(
+                    |signature: &psrs_typecheck::CheckedInstanceSignature| {
+                        (instance.symbol, signature.clone())
+                    },
+                )
+            })
+            .collect::<HashMap<_, _>>();
         let check =
             psrs_typecheck::typecheck_module_with_checked_kinds_and_module_names_and_warnings(
                 module,
@@ -136,19 +177,17 @@ pub fn check_program_types_lenient(sources: &[(&str, &str)]) -> Result<(), Vec<P
                 None,
                 false,
                 psrs_typecheck::TypecheckContext {
+                    checked_definitions: &checked_definitions,
                     known_types: &known_types,
                     known_values: &known_values,
                     imported_instances: &imported_instances,
                     module_names: &module_names,
                     checked_kinds: &checked_kinds,
                     checked_values: &checked_values,
+                    checked_instances: &checked_instances,
                 },
             );
-        if let Ok(output) = &check {
-            value_interfaces.extend(output.values.clone());
-            checked.insert(source);
-        }
-        if let Err(module_errors) = check {
+        if let Err(module_errors) = check.as_ref() {
             for error in module_errors {
                 errors.push(ProgramDiagnostic {
                     source: DiagnosticOrigin::Source(source),
@@ -161,9 +200,15 @@ pub fn check_program_types_lenient(sources: &[(&str, &str)]) -> Result<(), Vec<P
                 });
             }
         }
+        if let Ok(output) = check {
+            value_interfaces.extend(output.values);
+            instance_interfaces.extend(output.instances);
+            checked.insert(source);
+            checked_definitions.insert(output.module.id, std::sync::Arc::new(output.module));
+        }
     }
     if errors.is_empty() {
-        Ok(())
+        Ok(warnings)
     } else {
         Err(errors)
     }
@@ -199,6 +244,7 @@ fn desugar_resolved(
 fn resolve_partial(
     sources: &[(&str, &str)],
     errors: &mut Vec<ProgramDiagnostic>,
+    warnings: &mut Vec<ProgramWarning>,
 ) -> Vec<psrs_hir::Module> {
     let mut modules = match lower_program_to_ast(sources) {
         Ok(modules) => modules,
@@ -210,9 +256,10 @@ fn resolve_partial(
     let options = psrs_resolve::ResolveOptions {
         tolerate_missing_modules: true,
     };
-    let (resolved, program_errors) =
-        psrs_resolve::resolve_program_partial(std::mem::take(&mut modules), options);
-    for error in program_errors {
+    let output =
+        psrs_resolve::resolve_program_partial_with_warnings(std::mem::take(&mut modules), options);
+    warnings.extend(resolution_warnings(output.warnings));
+    for error in output.errors {
         errors.push(ProgramDiagnostic {
             source: DiagnosticOrigin::Source(error.module),
             diagnostic: coded_diagnostic(
@@ -223,18 +270,18 @@ fn resolve_partial(
             ),
         });
     }
-    resolved.into_iter().flatten().collect()
+    output.modules.into_iter().flatten().collect()
 }
 
 fn resolve_program_lenient(
     sources: &[(&str, &str)],
-) -> Result<Vec<psrs_hir::Module>, Vec<ProgramDiagnostic>> {
+) -> Result<(Vec<psrs_hir::Module>, Vec<ProgramWarning>), Vec<ProgramDiagnostic>> {
     let modules = lower_program_to_ast(sources)?;
     let options = psrs_resolve::ResolveOptions {
         tolerate_missing_modules: true,
     };
-    match psrs_resolve::resolve_program_with_options(modules, options) {
-        Ok(resolved) => Ok(resolved),
+    match psrs_resolve::resolve_program_with_warnings(modules, options) {
+        Ok((resolved, warnings)) => Ok((resolved, resolution_warnings(warnings))),
         Err(program_errors) => Err(program_errors
             .into_iter()
             .map(|error| ProgramDiagnostic {

@@ -1,6 +1,4 @@
-use super::names::{
-    Resolver, builtin_type, implicit_prim_class, is_uppercase, prim_type, split_qualified,
-};
+use super::names::{Resolver, builtin_type, is_uppercase, split_qualified};
 use super::{PlannedType, ResolveErrorKind};
 use psrs_ast as ast;
 use psrs_hir::{
@@ -9,6 +7,8 @@ use psrs_hir::{
 };
 use psrs_span::TextRange;
 
+mod constraints;
+mod lookup;
 mod roles;
 use roles::lower_role_declaration;
 
@@ -20,8 +20,13 @@ impl Resolver {
             ast::TypeKind::Hole(name) => HirTypeKind::Hole(name),
             ast::TypeKind::Name(name) => {
                 if let Some((qualifier, member)) = split_qualified(&name.text) {
-                    let reference =
-                        self.lookup_qualified_type(&name.text, qualifier, member, name.span)?;
+                    let reference = if super::names::value_scope_key(&name.text).namespace
+                        == hir::Namespace::ValueOperator
+                    {
+                        self.lookup_type_operator_reference(&name.text, name.span)?
+                    } else {
+                        self.lookup_qualified_type(&name.text, qualifier, member, name.span)?
+                    };
                     self.type_reference_kind(reference)
                 } else if name.text == "->" {
                     // The function arrow is a type operator, not a name imported
@@ -74,7 +79,7 @@ impl Resolver {
                 body: Box::new(self.resolve_type(*body)?),
             },
             ast::TypeKind::Constrained { constraint, body } => HirTypeKind::Constrained {
-                constraint: Box::new(self.resolve_type(*constraint)?),
+                constraint: Box::new(self.resolve_constraint(*constraint)?),
                 body: Box::new(self.resolve_type(*body)?),
             },
             ast::TypeKind::Row { fields, tail } => HirTypeKind::Row {
@@ -106,18 +111,40 @@ impl Resolver {
         name: &str,
         span: TextRange,
     ) -> Option<hir::ResolvedTypeOperator> {
-        let reference = self.lookup_type_operator_reference(name, span)?;
-        let (associativity, precedence) = self
-            .type_fixities
-            .get(name)
-            .map(|fixity| (fixity.associativity, fixity.precedence))
-            .unwrap_or((hir::Associativity::Left, 9));
+        let (reference, fixity) = self.select_type_operator(name, span)?;
         Some(hir::ResolvedTypeOperator {
             head: self.resolved_type_head(reference),
             operator_span: span,
-            associativity,
-            precedence,
+            associativity: fixity.associativity,
+            precedence: fixity.precedence,
         })
+    }
+
+    fn select_type_operator(
+        &mut self,
+        name: &str,
+        span: TextRange,
+    ) -> Option<(TypeReference, hir::Fixity)> {
+        let (qualifier, member) = split_qualified(name)
+            .map(|(q, n)| (Some(q.into()), n))
+            .unwrap_or((None, name));
+        let key = crate::scope::ScopedName {
+            namespace: hir::Namespace::TypeOperator,
+            qualifier,
+            name: member.into(),
+        };
+        let entry = self.select_scope(&key, span, ResolveErrorKind::UnknownTypeName)?;
+        let hir::ResolvedName::TypeOperator(reference) = entry.member else {
+            unreachable!("type operator scope selects type operators");
+        };
+        let Some(fixity) = entry.fixity else {
+            self.errors.push(super::ResolveError::invalid_hir(
+                span,
+                "selected type operator has no fixity metadata",
+            ));
+            return None;
+        };
+        Some((reference, fixity))
     }
 
     fn lookup_type_operator_reference(
@@ -125,16 +152,8 @@ impl Resolver {
         name: &str,
         span: TextRange,
     ) -> Option<TypeReference> {
-        if let Some(fixity) = self.type_fixities.get(name) {
-            match fixity.target {
-                hir::FixityTarget::Type(reference) => Some(reference),
-                hir::FixityTarget::Value(_) => unreachable!("type fixities target types"),
-            }
-        } else if let Some((qualifier, member)) = split_qualified(name) {
-            self.lookup_qualified_type(name, qualifier, member, span)
-        } else {
-            self.lookup_type_name(name, span)
-        }
+        self.select_type_operator(name, span)
+            .map(|(reference, _)| reference)
     }
 
     fn resolve_type_parameter(
@@ -164,96 +183,6 @@ impl Resolver {
                 })
             })
             .collect()
-    }
-
-    pub(super) fn lookup_type_name(
-        &mut self,
-        text: &str,
-        span: TextRange,
-    ) -> Option<TypeReference> {
-        let local = self.type_names.get(text).copied().map(TypeReference::Named);
-        let imported = self.imported_types.get(text);
-        match (local, imported) {
-            (Some(_), Some(_)) => {
-                self.report_conflict(text.to_owned(), span);
-                None
-            }
-            (Some(reference), None) => Some(reference),
-            (None, Some(references)) => {
-                let first = references[0];
-                if references.iter().all(|reference| *reference == first) {
-                    Some(first)
-                } else {
-                    self.report_conflict(text.to_owned(), span);
-                    None
-                }
-            }
-            (None, None)
-                if self
-                    .imports
-                    .iter()
-                    .any(|import| import.module_name == "Prim") =>
-            {
-                self.report(ResolveErrorKind::UnknownTypeName, text.to_owned(), span);
-                None
-            }
-            (None, None) => match builtin_type(text)
-                .map(TypeReference::Builtin)
-                .or_else(|| implicit_prim_class(text))
-            {
-                Some(reference) => Some(reference),
-                None => {
-                    self.report(ResolveErrorKind::UnknownTypeName, text.to_owned(), span);
-                    None
-                }
-            },
-        }
-    }
-
-    pub(super) fn lookup_qualified_type(
-        &mut self,
-        text: &str,
-        qualifier: &str,
-        member: &str,
-        span: TextRange,
-    ) -> Option<TypeReference> {
-        let has_explicit_prim_qualifier = self
-            .imports
-            .iter()
-            .any(|import| import.module_name == "Prim" && import.alias.as_deref() == Some("Prim"));
-        let default_prim = if qualifier == "Prim" && !has_explicit_prim_qualifier {
-            prim_type(member).map(TypeReference::Builtin)
-        } else {
-            None
-        };
-        let candidates = self.qualified_types.get(qualifier);
-        if candidates.is_none() && default_prim.is_none() {
-            self.report(ResolveErrorKind::UnknownTypeName, text.to_owned(), span);
-            return None;
-        }
-        let mut found: Option<TypeReference> = default_prim;
-        let mut conflict = false;
-        for candidate in candidates.into_iter().flatten() {
-            let Some(reference) = candidate.types.get(member) else {
-                continue;
-            };
-            match found {
-                None => found = Some(*reference),
-                Some(existing) if existing != *reference => {
-                    conflict = true;
-                }
-                _ => {}
-            }
-        }
-        if conflict {
-            self.report_conflict(text.to_owned(), span);
-            return None;
-        }
-        if let Some(reference) = found {
-            return Some(reference);
-        }
-        self.report(ResolveErrorKind::UnknownTypeName, text.to_owned(), span);
-        None
     }
 
     fn resolved_type_head(&self, reference: TypeReference) -> hir::ResolvedTypeHead {
@@ -401,7 +330,7 @@ impl Resolver {
             ast::TypeDeclaration::Class(declaration) => {
                 let mut superclasses = Vec::new();
                 for superclass in declaration.superclasses {
-                    superclasses.push(self.resolve_type(superclass)?);
+                    superclasses.push(self.resolve_constraint(superclass)?);
                 }
                 let fundeps = declaration
                     .fundeps

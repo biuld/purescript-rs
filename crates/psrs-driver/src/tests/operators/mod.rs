@@ -1,4 +1,5 @@
 mod anonymous;
+mod bootstrap;
 mod local_types;
 mod natural_transformation;
 mod opaque_type;
@@ -36,7 +37,7 @@ fn unresolved_ast_keeps_operator_chains_and_sections() {
     };
     assert_eq!(operands.len(), 3);
     assert_eq!(operators.len(), 2);
-    assert!(operators.iter().all(|operator| operator.name.text == "<+>"));
+    assert!(operators.iter().all(|operator| matches!(operator, psrs_ast::ValueOperator::Alias(alias) if alias.name.text == "<+>")));
 
     let section = lower_source_to_ast(
         "Main.purs",
@@ -81,12 +82,11 @@ fn resolution_binds_operator_alias_identity_and_fixity_before_desugaring() {
     assert_eq!(fixity.precedence, 4);
     assert_eq!(fixity.associativity, psrs_hir::Associativity::Right);
     assert!(operators.iter().all(|operator| {
-        operator.symbol
-            == match fixity.target {
-                psrs_hir::FixityTarget::Value(symbol) => symbol,
-                psrs_hir::FixityTarget::Type(_) => panic!("value operator has a type target"),
-            }
-            && operator.precedence == 4
+        matches!(operator.function.kind, psrs_hir::ExprKind::Global(symbol)
+        if symbol == match fixity.target {
+            psrs_hir::FixityTarget::Value(symbol) => symbol,
+            psrs_hir::FixityTarget::Type(_) => panic!("value operator has a type target"),
+        }) && operator.precedence == 4
             && operator.associativity == psrs_hir::Associativity::Right
     }));
     assert_eq!(operands.len(), 3);

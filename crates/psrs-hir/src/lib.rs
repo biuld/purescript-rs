@@ -2,10 +2,13 @@ use psrs_span::TextRange;
 use std::collections::{HashMap, HashSet};
 use verify::verify_expr;
 
+mod ado;
 mod compiler_class;
 mod compiler_interface;
 mod expr;
+pub use ado::Ado;
 mod module;
+mod name_scope;
 mod primitives;
 mod substitution;
 mod ty;
@@ -13,18 +16,21 @@ mod types;
 
 pub use compiler_class::CompilerClass;
 pub use compiler_interface::{
-    COMPILER_INTERFACES, CompilerInterface, InterfaceImplementation, compiler_interface,
+    COMPILER_INTERFACES, CompilerInterface, CompilerType, InterfaceImplementation,
+    compiler_interface,
 };
 pub use expr::{
     CaseBranch, CaseBranchCoverage, Declaration, Expr, ExprKind, Guard, GuardedExpr, LocalBinder,
-    LocalBinding, Pattern, PatternKind, RecordPatternMode, ResolvedOperator, SectionSide,
+    LocalBinding, Pattern, PatternKind, RecordPatternMode, ResolvedOperator, ResolvedValueOperator,
+    SectionSide,
 };
 pub use module::{
     Associativity, ExportList, ExportedInstance, ExportedOperator, ExportedSymbol, ExportedType,
-    ExportedTypeOperator, Fixity, FixityNamespace, FixityTarget, Import, ImportedSymbol,
-    ImportedType,
+    ExportedTypeOperator, Fixity, FixityNamespace, FixityTarget, Import, ImportKind,
+    ImportedSymbol, ImportedType,
 };
-pub use primitives::primitive_type_declarations;
+pub use name_scope::{DefinitionOrigin, Namespace, ResolvedName};
+pub use primitives::{primitive_export_namespaces, primitive_type_declarations};
 pub use substitution::substitute_type_variables;
 pub use ty::{
     BuiltinType, ResolvedTypeHead, ResolvedTypeOperator, Type, TypeField, TypeKind, TypeParameter,
@@ -260,6 +266,12 @@ impl Module {
                 });
             }
             for symbol in &import.symbols {
+                if !symbol.has_valid_namespace() {
+                    errors.push(VerifyError {
+                        span: symbol.span,
+                        message: "imported symbol has an invalid value namespace",
+                    });
+                }
                 if symbol.symbol.module == self.id {
                     errors.push(VerifyError {
                         span: symbol.span,
@@ -269,6 +281,12 @@ impl Module {
                 globals.insert(symbol.symbol);
             }
             for imported in &import.types {
+                if !imported.has_valid_namespace() {
+                    errors.push(VerifyError {
+                        span: imported.span,
+                        message: "imported type has an invalid namespace or member shape",
+                    });
+                }
                 if matches!(imported.reference, TypeReference::Named(id) if id.module == self.id) {
                     errors.push(VerifyError {
                         span: imported.span,
@@ -277,6 +295,8 @@ impl Module {
                 }
             }
         }
+
+        errors.extend(self.verify_fixity_origins());
 
         let mut type_ids = HashSet::new();
         for declaration in &self.types {

@@ -32,7 +32,15 @@ impl<'a> Parser<'a> {
             self.bump();
             return Ok(ExportRef::Module(self.parse_module_name()?));
         }
-        if self.at_raw(&RawTokenKind::Type) || self.at_raw(&RawTokenKind::Class) {
+        if self.at_raw(&RawTokenKind::Class) {
+            let class_keyword_span = self.bump().span;
+            let name = self.consume_upper_name("class export name")?;
+            return Ok(ExportRef::Class {
+                class_keyword_span,
+                name,
+            });
+        }
+        if self.at_raw(&RawTokenKind::Type) {
             self.bump();
             return self.parse_export_type_ref();
         }

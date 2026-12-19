@@ -8,7 +8,7 @@ pub(crate) fn is_source(module: &Module, id: TypeId) -> bool {
     if module.record_is_open(id) != Some(false) {
         return false;
     }
-    let Some(fields) = module.record_fields(id) else {
+    let Some(fields) = module.record_projection_fields(id) else {
         return false;
     };
     fields.len() == 2

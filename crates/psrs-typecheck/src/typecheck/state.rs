@@ -35,6 +35,7 @@ pub(super) struct SemanticEnv {
     /// exporting declaration's symbol.
     pub(super) imported: HashMap<SymbolId, hir::Type>,
     pub(super) checked_values: HashMap<SymbolId, CheckedValueSignature>,
+    pub(super) checked_instances: HashMap<SymbolId, CheckedInstanceSignature>,
     pub(super) type_names: HashMap<hir::TypeId, String>,
     pub(super) type_modules: HashMap<hir::TypeId, String>,
     pub(super) type_declarations: HashMap<hir::TypeId, hir::TypeDeclaration>,
@@ -109,9 +110,6 @@ pub(super) struct Scope {
     /// The constraints a constrained declaration may discharge from its
     /// dictionary parameters while checking its body.
     pub(super) givens: Vec<(ClassConstraint, WantedSolution)>,
-    /// Variables made rigid while checking a local given context. Signature
-    /// variables are already rigid; instance-head variables enter here.
-    pub(super) given_rigid: Vec<u32>,
     /// Source names for type variables in the signature scope currently being
     /// checked. Typed patterns and expression ascriptions reuse these exact
     /// variables instead of elaborating a second rigid variable by name.
@@ -196,65 +194,25 @@ impl Checker {
         }
     }
 
-    /// Runs `f` with `givens` added to the enclosing given evidence, and
-    /// restores what leaving the scope restores: the givens, the rigid
-    /// variables their arguments added, and the given-rigid record that tracks
-    /// them.
-    ///
-    /// A given's variables are rigid only while the given is in scope, which is
-    /// why this is not [`Self::with_skolem_scope`]: a skolem outlives its scope,
-    /// a given's arguments do not.
+    /// Adds dictionary evidence for the body's constraint assumptions. Givens
+    /// do not quantify their arguments: caller-owned unknowns stay flexible,
+    /// and existing forall skolems keep the rigidity their binder established.
     pub(super) fn with_givens<T>(
         &mut self,
         givens: Vec<(ClassConstraint, WantedSolution)>,
         f: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        let previous_givens = self.scope.givens.clone();
-        self.scope.givens.extend(givens);
-        let previous_rigid = self.state.rigid.clone();
-        let previous_given_rigid = std::mem::take(&mut self.scope.given_rigid);
-        let arguments = self.scope.givens[previous_givens.len()..]
-            .iter()
-            .flat_map(|(constraint, _)| constraint.arguments.clone())
-            .collect::<Vec<_>>();
-        for argument in &arguments {
-            self.rigidify_given_argument(argument);
-        }
-        let result = f(self);
-        self.scope.givens = previous_givens;
-        let introduced = std::mem::replace(&mut self.scope.given_rigid, previous_given_rigid);
-        for variable in introduced {
-            self.state.rigid.remove(&variable);
-        }
-        // A skolem created by the body outlives this given scope. Remove only
-        // the temporary rigidity this scope introduced, retaining all skolems.
-        self.state.rigid.extend(previous_rigid);
-        result
-    }
-
-    /// Marks the type variables of one given argument rigid for the given's
-    /// scope. A type wildcard stays flexible: the body solves it, and a fundep
-    /// that determines the same position must agree with that solution.
-    pub(in crate::typecheck) fn rigidify_given_argument(&mut self, argument: &InferType) {
-        let mut variables = HashSet::new();
-        classes::collect_infer_variables(argument, &mut variables);
-        for variable in variables {
-            if self.state.wildcard_variables.contains_key(&variable) {
-                continue;
-            }
-            if self.state.rigid.insert(variable) {
-                self.scope.given_rigid.push(variable);
-            }
-        }
+        let mut chain = self.scope.givens.clone();
+        chain.extend(givens);
+        self.with_given_chain(chain, f)
     }
 
     /// Runs `f` with `givens` as the given-evidence chain in scope, and restores
     /// the chain on the way out.
     ///
-    /// Entering a chain is deliberately not [`Self::with_givens`]: a chain swap
-    /// during constraint solving keeps whatever rigidity the givens' variables
-    /// already had, because a wanted argument that one of them mentions must
-    /// still be solvable.
+    /// Both extending and replacing a chain preserve variable rigidity. Only
+    /// quantifier checking introduces skolems; a dictionary is evidence about
+    /// existing types, not a new binding of those types.
     pub(super) fn with_given_chain<T>(
         &mut self,
         givens: Vec<(ClassConstraint, WantedSolution)>,

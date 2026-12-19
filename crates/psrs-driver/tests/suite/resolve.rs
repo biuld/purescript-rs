@@ -18,7 +18,7 @@ use super::corpus::{
 use std::collections::BTreeMap;
 
 /// The `errorCode`s the M2 milestone is accountable for, from D-04.
-const M2_CODES: [&str; 20] = [
+const M2_CODES: [&str; 21] = [
     "UnknownName",
     "DeclConflict",
     "TransitiveExportError",
@@ -39,6 +39,7 @@ const M2_CODES: [&str; 20] = [
     "UnknownExportDataConstructor",
     "ModuleNotFound",
     "IncorrectAnonymousArgument",
+    "CannotUseBindWithDo",
 ];
 
 #[test]

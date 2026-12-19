@@ -71,6 +71,7 @@ fn lower_expr_inner(
     }
     let kind = match expression.kind {
         TypedExprKind::Local(id) => ExprKind::Local(id),
+        TypedExprKind::Trap => ExprKind::Trap,
         TypedExprKind::Global(id) => {
             // `Prim.undefined` type checks as `forall a. a` but has no runtime
             // representation, and none of the primitive lowering shapes
@@ -120,6 +121,12 @@ fn lower_expr_inner(
             }
         }
         TypedExprKind::Integer(value) => ExprKind::Integer(value),
+        TypedExprKind::SourceInteger(_) => {
+            return Err(LowerError {
+                span,
+                message: "source integer literal reached Core before literal elaboration",
+            });
+        }
         TypedExprKind::Number(value) => ExprKind::Number(value),
         TypedExprKind::Boolean(value) => ExprKind::Boolean(value),
         TypedExprKind::String(value) => ExprKind::String(value),

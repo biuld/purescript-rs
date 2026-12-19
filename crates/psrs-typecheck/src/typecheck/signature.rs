@@ -340,32 +340,24 @@ impl Checker {
         )
     }
 
-    /// Elaborates row fields, reporting a duplicate label once at the field
-    /// that repeats it. The construction sorts them into canonical label order,
-    /// so this keeps source order.
+    /// Elaborates every occurrence in source order. Distinct labels may be
+    /// canonically sorted later, but equal labels retain their occurrence order
+    /// and every field's type must reach the shared kind/type checks.
     fn elaborate_row_fields(
         &mut self,
         fields: &[hir::TypeField],
         variables: &mut HashMap<String, InferType>,
         rigid_variables: bool,
     ) -> Vec<(String, InferType)> {
-        let mut seen = HashSet::new();
-        let mut elaborated = Vec::with_capacity(fields.len());
-        for field in fields {
-            if !seen.insert(field.label.clone()) {
-                self.state.errors.push(TypeCheckError::new(
-                    TypeCheckErrorKind::TypeMismatch,
-                    field.span,
-                    format!("record label `{}` occurs more than once", field.label),
-                ));
-                continue;
-            }
-            elaborated.push((
-                field.label.clone(),
-                self.elaborate_type_mode(&field.ty, variables, rigid_variables),
-            ));
-        }
-        elaborated
+        fields
+            .iter()
+            .map(|field| {
+                (
+                    field.label.clone(),
+                    self.elaborate_type_mode(&field.ty, variables, rigid_variables),
+                )
+            })
+            .collect()
     }
 
     /// Elaborates a row tail. A tail is an ordinary type, so a variable, a

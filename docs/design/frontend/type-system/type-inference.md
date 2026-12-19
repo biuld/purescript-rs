@@ -33,7 +33,45 @@ THIR = { declarations, typed expressions, typed binders,
 
 Inference unknowns have levels, kinds, and substitutions private to P5. Quantified variables and skolems have distinct identities and scopes. `Effect a` is an ordinary imported type application for P5: no compiler-native effect row, handler, private constructor, or special inference rule is introduced, and unification does not identify it with a function. Its runtime closure is produced later by one representation lowering ([effects](../../backend/fp/effects.md)). THIR and Core carry the same representation ([DEC-15](../../../decision/DEC-15-unified-type-representation.md)).
 
-Inference state has three owners with distinct lifetimes. The `SemanticEnv` is immutable for the module being checked: imported signatures, visible instances, checked kinds and roles, class and constructor tables, synonyms, and type names. The `InferState` is the mutable solver: substitutions, levels, the kind substitution and the kind of every unknown, wanted constraints, solved evidence, and diagnostics. `Scope` is the lexical chain: globals, locals, givens in scope, rigid variables, and annotation variables. Entering or leaving a scope and speculating over a candidate are operations on those three, with one snapshot and rollback, so a feature cannot save a different subset of fields than its neighbour.
+Inference state has three owners with distinct lifetimes. The `SemanticEnv` is immutable for the module being checked: imported signatures, visible instances, checked kinds and roles, class and constructor tables, synonyms, and type names. The `InferState` is the mutable solver: substitutions, levels, the kind substitution and the kind of every unknown, wanted constraints, solved evidence, and diagnostics. `Scope` is the lexical chain: globals, locals, givens in scope, and annotation variables. Rigidity belongs to the solver and is introduced by quantifier checking. Entering or leaving a scope and speculating over a candidate are operations on those three, with one snapshot and rollback, so a feature cannot save a different subset of fields than its neighbour.
+
+An expression integer has two distinct facts: its checked source type is `Int`,
+and its exact mathematical value may or may not fit the runtime's signed i32.
+Inference retains the mathematical value without truncating it to a host
+integer. Publishing an i32 literal requires an explicit representability check;
+a checked `Int` type alone is insufficient. Source ranges survive that check.
+The shared source-integer parser also serves signed literal patterns, whose
+coverage representation requires their validated i32 value. Expression
+finalization retains `SourceInteger` in provisional THIR. The literal owner
+first verifies every typed term, including dead branches, then discharges
+literal obligations and verifies the result again. Only that result and its
+closed interfaces are published as a successful P5 producer. Core rejects any
+remaining `SourceInteger`, including a bounded one; conversion is explicit.
+
+The designated source sign operation is the canonical `Data.Ring.negate`
+value, or the registry's `IntNeg`. Designation alone grants no rewrite. A
+bounded symbolic proof follows checked producer definitions, lexical value
+aliases and the already-selected dictionary evidence, and must establish
+`IntNeg argument` or `IntSub 0 argument` at the checked `Int -> Int` use type.
+New wrapper lambdas retain their own origin; unrelated same-name values gain
+no rule. Unknown foreign values, casts, writes and possible traps grant no
+proof. The ordinary library implementation remains in use for runtime operands,
+including i32 negation's wrapping behavior. No in-scope name is bypassed.
+
+Closed Boolean proofs may select a branch after its type/evidence checks have
+run. Unused inert local values may disappear after lexical dependency analysis;
+captures and dictionary uses keep their dependencies alive. Every remaining
+mathematical integer is checked with the shared exact conversion before global
+pruning. Ordinary calls cannot erase a wide argument by ignoring it. Producer
+term bodies are separate from imported type assumptions: signatures alone do
+not establish a function's implementation. The symbolic proof is bounded at
+4096 term/evidence steps; an unproved operation leaves its range obligation intact.
+
+An explicit primitive binding is interpreted conditionally on its existing P8
+contract. Literal elaboration preserves all original external tables and
+checked signatures; P8 still validates even unused bindings before ABI erasure.
+The literal pass does not duplicate or discharge that validation. See the
+[integer literal acceptance record](../../../implementation/frontend/integer-literal-range.md).
 
 ## Design
 
@@ -83,6 +121,15 @@ Freshening uses the shared scheme and kind operations, and the value is
 evaluated exactly once in its original position. Atomic references already
 have a declaration boundary; a pending method retains its explicit dictionary
 selection contract.
+
+One scheme use owns one kind renaming across its invisible prefix, visible
+binders, structural quantifiers, body and constraint arguments. Resolving an
+alias of a shared kind must not create a second parameter. Renaming a structural
+type binder applies that enclosing renaming to its recorded kind; it preserves
+unmapped free kinds from the surrounding context. Opening a structural quantifier
+substitutes type values without independently instantiating those context kinds.
+These operations do not supply missing declaration-level semantic kind arguments
+or generalize variables that the scheme has not quantified.
 
 Coercion primitives checked against an expected arrow take its parameter and
 result as their exact source and target boundary types. Function variance must
@@ -273,9 +320,9 @@ The state is split so the split is visible in the types:
   kinds, wanted constraints, solved evidence, and diagnostics. `InferState::snapshot`
   and `restore` are the only way state is saved, so a speculative path cannot
   accidentally omit the kind table that a later binding depends on.
-- `Scope` holds globals, locals, givens, given-rigidity tracking and annotation
-  variables. `with_scope` restores locals, annotation variables and solver level;
-  `with_givens` restores evidence and temporary argument rigidity. Skolem
+- `Scope` holds globals, locals, givens and annotation variables. `with_scope`
+  restores locals, annotation variables and solver level; `with_givens` restores
+  the evidence chain. Givens do not quantify their argument variables. Skolem
   rigidity belongs to `InferState` and persists after lexical scope exit.
 
 The higher-rank owner provides `check_expr(expr, expected)`,
@@ -300,7 +347,7 @@ For `class C a where method :: a -> a`, the declaration `f x = method x` has one
 
 ## Boundaries and interfaces
 
-A successfully checked module publishes immutable value interfaces before
+A successfully checked module publishes immutable value and instance interfaces before
 constraint erasure. Each interface closes its type variables over explicit
 lexical binders, retaining their visibility and checked kinds, structural
 quantifiers, class constraints in dictionary argument order, nominal declaration
@@ -310,6 +357,14 @@ substitution, inference unknown or mutable cell crosses the module boundary.
 Only the producer constructs these interfaces, and only after its required
 kind, type, evidence and checked-IR validations succeed.
 
+An instance interface closes the producer's solved class head and context in
+one binder scope. It preserves context-only variables, their checked kinds,
+class identities and type-level literals. Importers open that scope freshly
+and the common instance solver instantiates its variables for each selection.
+They must not reconstruct a derived representation from a source wildcard or
+an erased dictionary. Class-imposed kinds are recorded by the common kind
+owner even when an empty dictionary has no fields that mention its parameters.
+
 The program driver threads successful interfaces in dependency order and
 selects imported values by the resolver's export/import identities. Inferred,
 written, qualified, transitive and re-exported values use the same consumer
@@ -318,6 +373,13 @@ lenient compilation retains its diagnostic and skips dependent checking rather
 than certifying unavailable metadata. Handwritten signatures can be assumptions
 inside a checked dependency group, but are not substitutes for a failed
 producer's result. Cycle handling must state which assumptions are trusted.
+
+Instance selection follows the same successful-producer rule in strict and
+lenient compilation, preserving the resolver's instance visibility and the
+driver's checked support closure. A missing checked wildcard instance is an
+invalid input. The low-level compatibility API may accept concrete source
+instance heads under an explicit already-checked trust assumption; it cannot
+recover a producer's solved wildcard through that path.
 
 The interface is a P5 semantic artifact, separate from HIR and from
 constraint-erased THIR. Reconstructing an inferred scheme from dictionary arrows,
@@ -464,13 +526,15 @@ so the former discard-on-success annotation probe is no longer needed.
 `with_scope`, `with_givens`, `with_given_chain`,
 `with_skolem_scope`, and `in_nested_level` are the only ways a scope is entered
 and left. Lexical scope restores locals and annotation variables through the
-common operation. A given's newly rigid argument variables are released on
-leaving that given; skolems introduced by its body remain rigid. Restoring an
-old copy of the entire rigid set would silently release those skolems, so the
-given scope removes only the temporary rigidity it introduced. `rigid` lives in
-`InferState` rather than
-in `Scope` because it is keyed by an identity the solver allocates, so a rollback
-that recycles a variable has to recycle its rigidity with it.
+common operation. Extending or replacing given evidence preserves the existing
+rigidity of every type variable: a dictionary assumption does not introduce a
+forall binder. Caller-owned inference unknowns can still be determined by the
+checked expression. Existing skolems and skolems introduced by the body remain
+rigid. `rigid` lives in `InferState` rather than `Scope` because it is keyed by an
+identity the solver allocates, so rollback must recycle rigidity with that
+identity. The earlier temporary given-rigidity policy incorrectly rejected
+qualified constructor fields; [given-scope acceptance](../../../implementation/frontend/given-scope.md)
+records the native counterexample and the correction.
 
 `normalize_row` reports an invalid row shape instead of reading it as a closed
 row, and it carries the range of the operation that reached the shape because

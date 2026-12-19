@@ -1,0 +1,30 @@
+[
+  {
+    "name": "caller-meta",
+    "source": "module Main where\ndata Proxy a = Proxy\nclass C a\ndata Box a = Box (C a => Proxy a)\nvalue = Box (Proxy :: Proxy Int)\nmain :: Int\nmain = case value of\n  Box _ -> 42\n",
+    "accepted": true,
+    "expected_codes": []
+  },
+  {
+    "name": "forall-stays-rigid",
+    "source": "module Main where\ndata Proxy a = Proxy\nclass C a\nbad :: forall a. C a => Proxy a\nbad = (Proxy :: Proxy Int)\n",
+    "accepted": false,
+    "expected_codes": [
+      "TypesDoNotUnify"
+    ]
+  },
+  {
+    "name": "given-not-choice",
+    "source": "module Main where\ndata Proxy a = Proxy\nclass C a where\n  token :: Proxy a -> Int\nf :: forall a. C a => Proxy a -> Int\nf _ = token (Proxy :: Proxy Int)\n",
+    "accepted": false,
+    "expected_codes": [
+      "NoInstanceFound"
+    ]
+  },
+  {
+    "name": "polykind-fields",
+    "source": "module Main where\n\ndata Proxy a = Proxy\n\nclass C a where\n  token :: Proxy a -> Int\n\ninstance intC :: C Int where\n  token _ = 42\n\ninstance symbolC :: C \"a\" where\n  token _ = 43\n\ndata Box a = Box (C a => Proxy a)\n\nfirst = Box (Proxy :: Proxy Int)\nsecond = Box (Proxy :: Proxy \"a\")\n\nmain :: Int\nmain = case first, second of\n  Box p, Box q -> case token p, token q of\n    42, 43 -> 42\n    _, _ -> 1\n",
+    "accepted": true,
+    "expected_codes": []
+  }
+]

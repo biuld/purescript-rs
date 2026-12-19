@@ -8,6 +8,8 @@ impl Resolver {
     /// used by ordinary references, then registers its operator alias.
     pub(super) fn resolve_fixity_declarations(
         &mut self,
+        module_id: hir::ModuleId,
+        module_name: &str,
         declarations: &[ast::FixityDeclaration],
     ) -> Vec<hir::Fixity> {
         let mut local_fixities = Vec::with_capacity(declarations.len());
@@ -32,6 +34,7 @@ impl Resolver {
                         );
                     }
                     local_fixities.push(hir::Fixity {
+                        defined_in: hir::DefinitionOrigin::Source(module_id),
                         namespace: hir::FixityNamespace::Value,
                         operator: declaration.operator.text.clone(),
                         target_name: declaration.target.text.clone(),
@@ -57,7 +60,12 @@ impl Resolver {
                         continue;
                     };
                     if declaration.operator.text != declaration.target.text
-                        && self.type_names.contains_key(&declaration.operator.text)
+                        && self
+                            .type_names
+                            .contains_key(&crate::scope::ScopedName::unqualified(
+                                hir::Namespace::Type,
+                                declaration.operator.text.clone(),
+                            ))
                     {
                         self.report(
                             ResolveErrorKind::DeclConflict,
@@ -66,6 +74,7 @@ impl Resolver {
                         );
                     }
                     local_fixities.push(hir::Fixity {
+                        defined_in: hir::DefinitionOrigin::Source(module_id),
                         namespace: hir::FixityNamespace::Type,
                         operator: declaration.operator.text.clone(),
                         target_name: declaration.target.text.clone(),
@@ -76,12 +85,27 @@ impl Resolver {
                     });
                 }
             }
+            let fixity = local_fixities
+                .last()
+                .expect("a successful declaration produces one fixity")
+                .clone();
+            let member = match fixity.target {
+                hir::FixityTarget::Value(symbol) => hir::ResolvedName::ValueOperator(symbol),
+                hir::FixityTarget::Type(reference) => hir::ResolvedName::TypeOperator(reference),
+            };
+            self.introduce_scope(
+                crate::scope::ScopedName::unqualified(member.namespace(), &fixity.operator),
+                crate::scope::Introduction {
+                    member,
+                    defined_in: fixity.defined_in.clone(),
+                    introduced_by: module_name.into(),
+                    provenance: crate::scope::Provenance::Local,
+                    span: fixity.span,
+                    fixity: Some(fixity),
+                },
+            );
         }
 
-        let (value_fixities, type_fixities) =
-            super::operators::merge_fixities(local_fixities.clone(), &self.imports);
-        self.fixities = value_fixities;
-        self.type_fixities = type_fixities;
         local_fixities
     }
 }

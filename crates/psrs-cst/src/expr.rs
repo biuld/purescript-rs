@@ -57,8 +57,15 @@ pub enum ExprKind {
         left: Box<Expr>,
         right: Box<Expr>,
     },
+    Backtick {
+        left: Box<Expr>,
+        open_backtick_span: TextRange,
+        function: Box<Expr>,
+        close_backtick_span: TextRange,
+        right: Box<Expr>,
+    },
     OperatorSection {
-        operator: CstName,
+        operator: ValueOperator,
         operand: Box<Expr>,
         side: OperatorSectionSide,
     },
@@ -97,6 +104,7 @@ pub enum ExprKind {
         layout_end_span: TextRange,
     },
     Do {
+        qualifier: Option<DoQualifier>,
         do_keyword_span: TextRange,
         layout_start_span: TextRange,
         statements: Vec<DoStatement>,
@@ -113,6 +121,18 @@ pub enum ExprKind {
         open_paren_span: TextRange,
         items: Vec<Expr>,
         close_paren_span: TextRange,
+    },
+}
+
+/// Concrete operator syntax retained by a section whose missing operand is
+/// represented by the section side rather than a successful source value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ValueOperator {
+    Alias(CstName),
+    Backtick {
+        open_backtick_span: TextRange,
+        function: Box<Expr>,
+        close_backtick_span: TextRange,
     },
 }
 
@@ -171,6 +191,13 @@ pub struct GuardedCaseRhs {
     pub value: Expr,
     pub where_block: Option<DeclarationBlock>,
     pub span: TextRange,
+}
+
+/// The concrete module prefix and dot of qualified sequencing syntax.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DoQualifier {
+    pub module: CstName,
+    pub dot_span: TextRange,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -54,6 +54,14 @@ pub enum ExprKind {
         field: String,
     },
     Application(Box<Expr>, Box<Expr>),
+    /// A resolved sequencing step; P4 constructs the ordinary calls.
+    Do {
+        function: Box<Expr>,
+        value: Box<Expr>,
+        continuation: Box<Expr>,
+    },
+    /// Applicative operations and independent argument scopes, eliminated by P4.
+    Ado(Box<crate::Ado>),
     /// A type ascription `e :: T`, with the written type already resolved. The
     /// checker elaborates it and keeps the expression with its checked type, so
     /// the node does not survive into Typed Core.
@@ -83,10 +91,10 @@ pub enum ExprKind {
     },
     OperatorChain {
         operands: Vec<Expr>,
-        operators: Vec<ResolvedOperator>,
+        operators: Vec<ResolvedValueOperator>,
     },
     OperatorSection {
-        operator: ResolvedOperator,
+        operator: ResolvedValueOperator,
         operand: Box<Expr>,
         binder: LocalBinder,
         side: SectionSide,
@@ -139,13 +147,19 @@ fn expr_eq(left: &Expr, right: &Expr) -> bool {
     left.span == right.span && left.kind == right.kind
 }
 
+/// A resolved expression used as an infix function. P4 consumes the function
+/// and fixity together; patterns/type operators keep their own named heads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedValueOperator {
+    pub function: Box<Expr>,
+    pub operator_span: TextRange,
+    pub associativity: Associativity,
+    pub precedence: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedOperator {
     pub symbol: SymbolId,
-    /// A backticked value in scope, such as `` `f` ``. The CST grammar binds
-    /// that form tighter than every symbolic operator. `symbol` is unused
-    /// when this is set.
-    pub local: Option<LocalId>,
     pub operator_span: TextRange,
     pub associativity: Associativity,
     pub precedence: u32,

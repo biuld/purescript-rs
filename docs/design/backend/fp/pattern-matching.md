@@ -640,7 +640,12 @@ only one that projects, and it does so once.
 `psrs-coverage` runs cycle-safe usefulness analysis over constructor and record
 patterns, including nested fields and recursive data types. The checker issues
 witness-bearing `Partial` obligations before Core lowering; annotated values
-without authorization reject at P5. The CC adapter independently checks its
+without authorization reject at P5. Repeated record labels retain separate
+logical occurrence columns in coverage, following the native linter's
+conservative approximation; coverage does not prove correlation between tests
+of the same runtime field. Decision compilation preserves every binder and
+refutable test while sharing the physical field projection, so that
+approximation does not drop runtime tests. The CC adapter independently checks its
 verified-Core input and emits one source-spanned P8
 warning for each redundant row. The driver exposes warnings on compiled
 artifacts with their source index, and the CLI prints them for `build` and

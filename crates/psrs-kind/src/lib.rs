@@ -15,17 +15,25 @@
 mod check;
 mod closed;
 mod denote;
+mod instantiate;
 mod kind;
+mod semantic;
 mod solve;
+mod term;
 
 pub use check::{KINDS_DO_NOT_UNIFY, check_module, check_program};
 pub use closed::ClosedKinds;
-pub use denote::{KindScope, denote_kind};
+pub use denote::{KindDenotationError, KindScope, denote_kind};
+pub use instantiate::{InstantiatedKindScheme, UnquantifiedKindVariable, visit_free_variables};
 pub use kind::{
-    CheckedKindEnv, Kind, KindBinder, KindDiagnostic, KindScheme, constraint_kind, primitive_kind,
-    type_kind,
+    CheckedKindEnv, Kind, KindBinder, KindConstraint, KindDiagnostic, KindScheme, constraint_kind,
+    primitive_kind, type_kind,
 };
-pub use solve::{KindError, KindState, bind_kind_variable, occurs, substitute, unify_kind};
+pub use semantic::SemanticKindError;
+pub use solve::{
+    KindError, KindScopeCheckpoint, KindState, bind_kind_variable, occurs, substitute, unify_kind,
+};
+pub use term::{InstantiatedKindArguments, KindedType, KindedUnificationError};
 
 #[cfg(test)]
 mod tests;

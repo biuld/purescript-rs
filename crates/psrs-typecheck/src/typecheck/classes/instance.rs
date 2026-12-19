@@ -83,147 +83,166 @@ impl Checker {
         let wanted_start = self.state.wanted.len();
         self.begin_givens(&context, &context_parameters);
 
-        if let Some(underlying) = derived_newtype_underlying {
-            let mut underlying_arguments = head_arguments.clone();
-            *underlying_arguments.last_mut()? = underlying;
-            let underlying_constraint = ClassConstraint {
-                class_id: instance.class_id,
-                arguments: underlying_arguments,
-                span: instance.span,
-            };
-            let underlying_dictionary_type = self.dictionary_type(&underlying_constraint);
-            self.push_wanted(underlying_constraint, underlying_dictionary_type);
-        }
-
-        let mut fields = Vec::with_capacity(class.superclasses.len() + class.methods.len());
-        for (field, super_constraint) in
-            self.superclass_constraints(instance.class_id, &head_arguments)
-        {
-            let super_dictionary = self.dictionary_type(&super_constraint);
-            let wanted = self.push_wanted(super_constraint, super_dictionary.clone());
-            // Superclass construction must be delayed: method closures may
-            // reference a subclass instance whose superclass is this instance.
-            let parameter = InferType::Constructor(TypeConstructor::Unit);
-            let id = LocalId(self.state.next_dictionary_local);
-            self.state.next_dictionary_local += 1;
-            fields.push((
-                field,
-                InferredExpr {
-                    kind: InferredExprKind::Lambda {
-                        binder: InferredBinder {
-                            binder: LocalBinder {
-                                id,
-                                name: "superclass_unit".into(),
-                                span: instance.span,
-                            },
-                            scheme: Scheme::monomorphic(parameter.clone()),
-                        },
-                        body: Box::new(InferredExpr {
-                            kind: InferredExprKind::Evidence(wanted),
-                            ty: super_dictionary.clone(),
-                            span: instance.span,
-                        }),
-                    },
-                    ty: arrow(parameter, super_dictionary),
-                    span: instance.span,
-                },
-            ));
-        }
-        let mut variables = HashMap::new();
-        for (parameter, argument) in class.parameters.iter().zip(&head_arguments) {
-            variables.insert(parameter.clone(), argument.clone());
-        }
-        for method in &class.methods {
-            let value = match instance
-                .members
+        // This is the source unreachable-instance rule, selected by canonical
+        // class identity. Other report-only constraints and indirect superclass
+        // paths do not grant the exemption. Keep the complete dictionary type
+        // and the ordinary context lambdas; no missing fields become values.
+        let unreachable = instance.derivation.is_none()
+            && instance.members.is_empty()
+            && context
                 .iter()
-                .find(|member| member.name == method.name)
-            {
-                Some(member) => {
-                    let mut method_variables = variables.clone();
-                    let expected = self.elaborate_type(&method.signature, &mut method_variables);
-                    let annotation_variables = instance_variables.clone();
-                    let value = self.with_scope(|checker| {
-                        checker.scope.annotation_variables = annotation_variables;
-                        checker.in_nested_level(|checker| {
-                            checker.infer_expr_with_expected(&member.value, Some(expected))
-                        })
-                    });
-                    let Some(value) = value else {
-                        self.end_givens();
-                        return None;
-                    };
-                    Some(value)
-                }
-                None => match instance.derivation {
-                    Some(hir::DerivationStrategy::Newtype) => self.in_nested_level(|checker| {
-                        checker.derive_newtype_method(
-                            instance.class_id,
-                            &class,
-                            method,
-                            &head_arguments,
-                            instance.span,
-                        )
-                    }),
-                    Some(hir::DerivationStrategy::KnownClass) => self.in_nested_level(|checker| {
-                        checker.derive_known_class_method(
-                            instance.class_id,
-                            &class,
-                            method,
-                            &head_arguments,
-                            instance.span,
-                        )
-                    }),
-                    None => {
-                        self.state.errors.push(TypeCheckError::new(
-                            TypeCheckErrorKind::MissingInstanceMethod,
-                            instance.span,
-                            format!("instance is missing method `{}`", method.name),
-                        ));
-                        None
-                    }
-                },
-            };
-            let Some(value) = value else {
-                self.end_givens();
-                return None;
-            };
-            if !self.check_instance_method_type(
-                &method.signature,
-                &variables,
-                &value.ty,
-                instance.span,
-            ) {
-                self.end_givens();
-                return None;
+                .any(|constraint| constraint.class_id == hir::TypeId::PRIM_TYPE_ERROR_FAIL);
+        let dictionary_body = if unreachable {
+            InferredExpr {
+                kind: InferredExprKind::Trap,
+                ty: dictionary_type.clone(),
+                span: instance.span,
             }
-            let Some(dictionary_method_type) = record_field_type(&dictionary_type, &method.name)
-            else {
-                self.state.errors.push(TypeCheckError::new(
-                    TypeCheckErrorKind::InvalidHir,
-                    instance.span,
-                    format!("dictionary has no field for method `{}`", method.name),
+        } else {
+            if let Some(underlying) = derived_newtype_underlying {
+                let mut underlying_arguments = head_arguments.clone();
+                *underlying_arguments.last_mut()? = underlying;
+                let underlying_constraint = ClassConstraint {
+                    class_id: instance.class_id,
+                    arguments: underlying_arguments,
+                    span: instance.span,
+                };
+                let underlying_dictionary_type = self.dictionary_type(&underlying_constraint);
+                self.push_wanted(underlying_constraint, underlying_dictionary_type);
+            }
+
+            let mut fields = Vec::with_capacity(class.superclasses.len() + class.methods.len());
+            for (field, super_constraint) in
+                self.superclass_constraints(instance.class_id, &head_arguments)
+            {
+                let super_dictionary = self.dictionary_type(&super_constraint);
+                let wanted = self.push_wanted(super_constraint, super_dictionary.clone());
+                // Superclass construction must be delayed: method closures may
+                // reference a subclass instance whose superclass is this instance.
+                let parameter = InferType::Constructor(TypeConstructor::Unit);
+                let id = LocalId(self.state.next_dictionary_local);
+                self.state.next_dictionary_local += 1;
+                fields.push((
+                    field,
+                    InferredExpr {
+                        kind: InferredExprKind::Lambda {
+                            binder: InferredBinder {
+                                binder: LocalBinder {
+                                    id,
+                                    name: "superclass_unit".into(),
+                                    span: instance.span,
+                                },
+                                scheme: Scheme::monomorphic(parameter.clone()),
+                            },
+                            body: Box::new(InferredExpr {
+                                kind: InferredExprKind::Evidence(wanted),
+                                ty: super_dictionary.clone(),
+                                span: instance.span,
+                            }),
+                        },
+                        ty: arrow(parameter, super_dictionary),
+                        span: instance.span,
+                    },
                 ));
-                self.end_givens();
-                return None;
-            };
-            self.unify(dictionary_method_type, value.ty.clone(), instance.span);
-            fields.push((method.name.clone(), value));
-        }
+            }
+            let mut variables = HashMap::new();
+            for (parameter, argument) in class.parameters.iter().zip(&head_arguments) {
+                variables.insert(parameter.clone(), argument.clone());
+            }
+            for method in &class.methods {
+                let value = match instance
+                    .members
+                    .iter()
+                    .find(|member| member.name == method.name)
+                {
+                    Some(member) => {
+                        let mut method_variables = variables.clone();
+                        let expected =
+                            self.elaborate_type(&method.signature, &mut method_variables);
+                        let annotation_variables = instance_variables.clone();
+                        let value = self.with_scope(|checker| {
+                            checker.scope.annotation_variables = annotation_variables;
+                            checker.in_nested_level(|checker| {
+                                checker.infer_expr_with_expected(&member.value, Some(expected))
+                            })
+                        });
+                        let Some(value) = value else {
+                            self.end_givens();
+                            return None;
+                        };
+                        Some(value)
+                    }
+                    None => match instance.derivation {
+                        Some(hir::DerivationStrategy::Newtype) => self.in_nested_level(|checker| {
+                            checker.derive_newtype_method(
+                                instance.class_id,
+                                &class,
+                                method,
+                                &head_arguments,
+                                instance.span,
+                            )
+                        }),
+                        Some(hir::DerivationStrategy::KnownClass) => {
+                            self.in_nested_level(|checker| {
+                                checker.derive_known_class_method(
+                                    instance.class_id,
+                                    &class,
+                                    method,
+                                    &head_arguments,
+                                    instance.span,
+                                )
+                            })
+                        }
+                        None => {
+                            self.state.errors.push(TypeCheckError::new(
+                                TypeCheckErrorKind::MissingInstanceMethod,
+                                instance.span,
+                                format!("instance is missing method `{}`", method.name),
+                            ));
+                            None
+                        }
+                    },
+                };
+                let Some(value) = value else {
+                    self.end_givens();
+                    return None;
+                };
+                if !self.check_instance_method_type(
+                    &method.signature,
+                    &variables,
+                    &value.ty,
+                    instance.span,
+                ) {
+                    self.end_givens();
+                    return None;
+                }
+                let Some(dictionary_method_type) =
+                    record_field_type(&dictionary_type, &method.name)
+                else {
+                    self.state.errors.push(TypeCheckError::new(
+                        TypeCheckErrorKind::InvalidHir,
+                        instance.span,
+                        format!("dictionary has no field for method `{}`", method.name),
+                    ));
+                    self.end_givens();
+                    return None;
+                };
+                self.unify(dictionary_method_type, value.ty.clone(), instance.span);
+                fields.push((method.name.clone(), value));
+            }
+            InferredExpr {
+                kind: InferredExprKind::Record(fields),
+                ty: dictionary_type.clone(),
+                span: instance.span,
+            }
+        };
         self.solve_wanted_constraints(
             Some(&dictionary_type),
             wanted_start,
             UnsolvedPolicy::RequireSolved,
         );
         self.end_givens();
-        let value = self.wrap_dictionary_lambdas(
-            InferredExpr {
-                kind: InferredExprKind::Record(fields),
-                ty: dictionary_type,
-                span: instance.span,
-            },
-            &context_parameters,
-        );
+        let value = self.wrap_dictionary_lambdas(dictionary_body, &context_parameters);
         // An instance head may contain type variables (for example a
         // `ToInt (Array a)` head); generalize the dictionary constructor over
         // them so the declaration is polymorphic in the head variables. Keep

@@ -35,3 +35,30 @@ fn polls_a_resource_list_through_the_umbrella_when_wasmtime_is_available() {
     };
     assert_eq!(output.status.code(), Some(0), "{output:?}");
 }
+
+#[test]
+fn umbrella_enum_types_share_identity_with_focused_constructors() {
+    let source = "module Main where\nimport WASI (FileError)\n\
+        import WASI.FileSystem as FS\n\
+        classify :: FileError -> Int\n\
+        classify FS.Access = 42\n\
+        classify _ = 0\n\
+        main = classify FS.Access\n";
+    let Some(output) = run_with_wasmtime(source) else {
+        return;
+    };
+    assert_eq!(output.status.code(), Some(42), "{output:?}");
+}
+
+#[test]
+fn umbrella_keeps_colliding_enum_constructors_in_focused_modules() {
+    let source = "module Main where\nimport WASI (FileError(..))\nmain = Access\n";
+    let errors = compile_source("Main.purs", source)
+        .expect_err("the umbrella exposes the enum type, not colliding constructors");
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.stage == "P3 resolve" && error.code == Some("UnknownName")),
+        "{errors:?}"
+    );
+}

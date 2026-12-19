@@ -77,8 +77,33 @@ resolved operator to the saved operand and the new parameter in source order.
 For unary minus, P3 has already resolved `negate` as either a local or global
 value; P4 emits an application of that reference to the operand. Other
 syntactic operators expand to applications of their resolved identity. P4
-lowers `do` to `bind`/`pure` applications and `ado` to its applicative form
-using the resolved library identities, never matching a name's spelling.
+lowers nonterminal `do` steps to `bind`/`discard` applications and `ado` to
+its applicative form using resolved library identities. A terminal `do` value
+is retained directly; the compiler does not insert `pure`.
+P2 retains the source qualifier and scoped sequencing structure without
+constructing library calls. A do step contains its value and a normalized
+continuation; ordinary lambda/let/case operations own its binding scopes.
+An ado contains an abstraction over its source binders and independent
+arguments resolved outside that abstraction. P3 resolves the required implicit
+operations with ordinary local, qualified and imported-name rules: do steps
+use bind or discard, an empty ado requires only pure, a singleton requires only
+map, and subsequent arguments require apply. The HIR applicative form stores
+an explicit pure case or map head with apply/argument pairs; unused operations
+are absent by construction. P4 alone folds these resolved forms into calls,
+preserving evaluation order and source origins. The common HIR visitor and
+mapper include every operation and argument for verification, alpha conversion,
+annotation collection and dependency analysis.
+
+The parser retains the module prefix and dot of a qualified do/ado keyword.
+A record label after a projection dot, including a label spelled do or ado,
+does not start a block. Only a contiguous proper module path can qualify such
+a keyword; lexical keyword-label classification is shared with record parsing.
+P2 checks the contextual source restriction CannotUseBindWithDo on do-bind
+pattern names and named do-let value declarations, before implicit operation
+lookup. It uses the common pattern binding-name traversal; ordinary outer
+lexical operators, do-let pattern declarations and ado binder names retain
+their separate source rules.
+
 If one unparenthesized chain uses operators of the same precedence with mixed
 associativity, or repeats non-associative operators at that precedence, P4
 reports the ambiguity at an operator span and requires parentheses. Parentheses
@@ -111,13 +136,18 @@ Every rewrite evaluates source operands in the order defined by the language.
 A failed guard proceeds to the next guard without evaluating that guard's body.
 A generated temporary binds an expression once when duplication would change
 evaluation. The saved scrutinee is bound in an outer `let`, and fallthrough helpers share
-an inner `let` with the case. They refer to outer locals and the saved product
-directly. Helpers exist only for rows after the first guarded row, including the
-final failure continuation. Earlier rows are checked directly as case branches
-and have no unused helper copies: such copies would create additional inferred
-class obligations without the original branch's expected result type.
-Separating the saved value from the helper binding group preserves
-its scope without making that group recursive. Its calls
+enclosing sequence of nonrecursive `let` bindings with the case. A later helper
+is bound outside the earlier helper that captures it. Helpers refer to outer
+locals, the saved product and the next helper directly; they do not receive the
+remaining helper suffix as higher-order parameters, whose inferred types would
+repeat that suffix recursively. Helpers begin with the first guarded row and
+include later rows and the final failure continuation. Root alternatives from
+that row onward call their shared helper, preserving each source body once
+and linking the helper result to the original case's expected type. Earlier
+rows remain direct and have no unused helper copies: unused copies would
+create inferred class obligations disconnected from that expected result.
+Separating the saved value from the nested helper bindings preserves
+its scope without making the helpers recursive. Their calls
 pass an empty token to delay evaluation, rather than passing the product's
 polymorphic fields through a newly inferred helper parameter. Passing one of those locals in as a value
 argument would instantiate a polymorphic scheme once, before the guard body
@@ -128,6 +158,44 @@ construct that introduced it.
 Rejected alternatives: desugaring operators in P2 cannot respect imported
 fixities; waiting until MIR would discard useful source types and spans; and
 duplicating a scrutinee in each equation can duplicate effectful calls.
+
+## Backtick function expressions
+
+CST retains one backtick syntax form for both named and compound functions,
+including both delimiter ranges, the function expression and the two operands.
+It does not turn that syntax into applications. P2 explicitly flattens source
+operator chains into unresolved AST operands and value operators. A symbolic
+alias retains its unresolved name; a backtick operator retains its full
+unresolved function expression. Parenthesized chains and the expression inside
+a backtick are independent groups.
+
+P3 resolves the complete function with ordinary local, imported and qualified
+name rules. A resolved value operator carries that expression and its fixity;
+there is no unused global ID standing in for a local or compound function.
+Symbolic aliases receive declaration fixity, while backtick functions have
+syntax-defined precedence above symbolic aliases and associate to the left.
+Pattern and type operators keep their separate named-head contracts.
+
+Operator sections use the same symbolic-or-backtick function model. A section
+hole is recognized only as an immediate operand of its parenthesized infix
+form; it is converted to a fresh binder without resolving `_` as a value.
+Constructor, local and compound backtick functions therefore keep the same
+scope and application contract in both full applications and sections.
+
+P4 uses the shared chain reassociation and lowers a value operator to
+`function left right`, preserving any application already inside `function`.
+This enters the ordinary application/evaluation-order contract; it does not
+move the left operand into function position. Scope, annotation, dependency
+and fresh-local visitors traverse the function just as they traverse operands.
+The HIR verifier checks its references and nested binders, and normalized HIR
+rejects a surviving chain, including chains inside a function expression.
+
+The parser's backtick-content context allows the native infix-function grammar
+without admitting a bare top-level type ascription. Parenthesized annotations
+and visible type applications retain their ordinary syntax and checking.
+Bare `if`, `let` and lambda observations reject where native parsing rejects;
+their parenthesized forms remain expressions. These are grammar/scoping rules,
+not a keyword ban on expressions inside parentheses.
 
 ## Algorithms
 

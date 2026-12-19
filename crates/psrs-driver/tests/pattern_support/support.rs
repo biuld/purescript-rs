@@ -45,6 +45,24 @@ pub(super) fn type_contains_wildcard(ty: &Type) -> bool {
 
 pub(super) fn visit_expr_patterns<'a>(expression: &'a Expr, output: &mut Vec<&'a Pattern>) {
     match &expression.kind {
+        ExprKind::Do {
+            value,
+            continuation,
+            ..
+        } => {
+            visit_expr_patterns(value, output);
+            visit_expr_patterns(continuation, output);
+        }
+        ExprKind::Ado {
+            function,
+            arguments,
+            ..
+        } => {
+            visit_expr_patterns(function, output);
+            for argument in arguments {
+                visit_expr_patterns(argument, output);
+            }
+        }
         ExprKind::Lambda { body, .. }
         | ExprKind::FieldAccess {
             expression: body, ..
@@ -57,14 +75,31 @@ pub(super) fn visit_expr_patterns<'a>(expression: &'a Expr, output: &mut Vec<&'a
         }
         | ExprKind::Negate {
             expression: body, ..
-        }
-        | ExprKind::OperatorSection { operand: body, .. } => visit_expr_patterns(body, output),
-        ExprKind::Array(elements)
-        | ExprKind::OperatorChain {
-            operands: elements, ..
+        } => visit_expr_patterns(body, output),
+        ExprKind::OperatorSection {
+            operator, operand, ..
         } => {
+            if let psrs_ast::ValueOperator::Backtick { function, .. } = operator {
+                visit_expr_patterns(function, output);
+            }
+            visit_expr_patterns(operand, output);
+        }
+        ExprKind::Array(elements) => {
             for element in elements {
                 visit_expr_patterns(element, output);
+            }
+        }
+        ExprKind::OperatorChain {
+            operands,
+            operators,
+        } => {
+            for operand in operands {
+                visit_expr_patterns(operand, output);
+            }
+            for operator in operators {
+                if let psrs_ast::ValueOperator::Backtick { function, .. } = operator {
+                    visit_expr_patterns(function, output);
+                }
             }
         }
         ExprKind::Record(fields) | ExprKind::MatchProduct(fields) => {
@@ -132,6 +167,24 @@ pub(super) fn visit_expr_patterns<'a>(expression: &'a Expr, output: &mut Vec<&'a
 
 pub(super) fn visit_expr_guards<'a>(expression: &'a Expr, output: &mut Vec<&'a Guard>) {
     match &expression.kind {
+        ExprKind::Do {
+            value,
+            continuation,
+            ..
+        } => {
+            visit_expr_guards(value, output);
+            visit_expr_guards(continuation, output);
+        }
+        ExprKind::Ado {
+            function,
+            arguments,
+            ..
+        } => {
+            visit_expr_guards(function, output);
+            for argument in arguments {
+                visit_expr_guards(argument, output);
+            }
+        }
         ExprKind::Lambda { body, .. }
         | ExprKind::FieldAccess {
             expression: body, ..
@@ -144,14 +197,31 @@ pub(super) fn visit_expr_guards<'a>(expression: &'a Expr, output: &mut Vec<&'a G
         }
         | ExprKind::Negate {
             expression: body, ..
-        }
-        | ExprKind::OperatorSection { operand: body, .. } => visit_expr_guards(body, output),
-        ExprKind::Array(elements)
-        | ExprKind::OperatorChain {
-            operands: elements, ..
+        } => visit_expr_guards(body, output),
+        ExprKind::OperatorSection {
+            operator, operand, ..
         } => {
+            if let psrs_ast::ValueOperator::Backtick { function, .. } = operator {
+                visit_expr_guards(function, output);
+            }
+            visit_expr_guards(operand, output);
+        }
+        ExprKind::Array(elements) => {
             for element in elements {
                 visit_expr_guards(element, output);
+            }
+        }
+        ExprKind::OperatorChain {
+            operands,
+            operators,
+        } => {
+            for operand in operands {
+                visit_expr_guards(operand, output);
+            }
+            for operator in operators {
+                if let psrs_ast::ValueOperator::Backtick { function, .. } = operator {
+                    visit_expr_guards(function, output);
+                }
             }
         }
         ExprKind::Record(fields) | ExprKind::MatchProduct(fields) => {

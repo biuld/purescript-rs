@@ -1,6 +1,6 @@
 use super::{
-    DiagnosticOrigin, ProgramDiagnostic, ProgramWarning, Warning, resolve_program_sources,
-    typecheck_program_with_warnings,
+    DiagnosticOrigin, ProgramDiagnostic, ProgramWarning, Warning,
+    resolve_program_sources_with_warnings, typecheck_program_with_warnings,
 };
 
 /// Resolves and type checks a program and reports every diagnostic. Modules are
@@ -29,8 +29,10 @@ pub fn typecheck_program_sources(
 pub fn typecheck_program_sources_with_warnings(
     sources: &[(&str, &str)],
 ) -> Result<(Vec<psrs_thir::Module>, Vec<ProgramWarning>), Vec<ProgramDiagnostic>> {
-    let modules = resolve_program_sources(sources)?;
-    typecheck_program_with_warnings(modules, 0)
+    let (modules, mut warnings) = resolve_program_sources_with_warnings(sources)?;
+    let (typed, type_warnings) = typecheck_program_with_warnings(modules, 0)?;
+    warnings.extend(type_warnings);
+    Ok((typed, warnings))
 }
 
 /// Drops diagnostics for prepended trusted modules and rebases warnings onto

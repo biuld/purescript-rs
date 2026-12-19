@@ -24,6 +24,26 @@ fn check_normalized_expr(expression: &Expr, errors: &mut Vec<VerifyError>) {
 
 fn check_normalized_expr_inner(expression: &Expr, errors: &mut Vec<VerifyError>) {
     match &expression.kind {
+        ExprKind::Do {
+            function,
+            value,
+            continuation,
+        } => {
+            errors.push(VerifyError {
+                span: expression.span,
+                message: "do expression survived P4 desugaring",
+            });
+            for child in [function, value, continuation] {
+                check_normalized_expr(child, errors);
+            }
+        }
+        ExprKind::Ado(plan) => {
+            errors.push(VerifyError {
+                span: expression.span,
+                message: "ado expression survived P4 desugaring",
+            });
+            plan.visit(|child| check_normalized_expr(child, errors));
+        }
         ExprKind::Guarded(clauses) => {
             errors.push(VerifyError {
                 span: expression.span,
@@ -59,7 +79,10 @@ fn check_normalized_expr_inner(expression: &Expr, errors: &mut Vec<VerifyError>)
             check_normalized_expr(left, errors);
             check_normalized_expr(right, errors);
         }
-        ExprKind::OperatorChain { operands, .. } => {
+        ExprKind::OperatorChain {
+            operands,
+            operators,
+        } => {
             errors.push(VerifyError {
                 span: expression.span,
                 message: "operator chain survived P4 desugaring",
@@ -67,12 +90,18 @@ fn check_normalized_expr_inner(expression: &Expr, errors: &mut Vec<VerifyError>)
             for operand in operands {
                 check_normalized_expr(operand, errors);
             }
+            for operator in operators {
+                check_normalized_expr(&operator.function, errors);
+            }
         }
-        ExprKind::OperatorSection { operand, .. } => {
+        ExprKind::OperatorSection {
+            operator, operand, ..
+        } => {
             errors.push(VerifyError {
                 span: expression.span,
                 message: "operator section survived P4 desugaring",
             });
+            check_normalized_expr(&operator.function, errors);
             check_normalized_expr(operand, errors);
         }
         ExprKind::Negate {

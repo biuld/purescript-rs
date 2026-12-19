@@ -152,6 +152,10 @@ traverse every parameter), or applied to all but the final one for
 `Bifunctor`/`Profunctor` (two parameters). The check is on the flattened spine
 of the resolved type, not on its printed form.
 
+`Generic` likewise requires a fully applied locally declared data or newtype
+constructor. It shares this head-shape check with `Eq` and `Ord`; representation
+inference and generated methods consume the same checked declaration.
+
 Before any field is inspected, the field types are synonym-expanded through the
 shared normalizer, so a synonym that expands to `f a` is treated as an applied
 variable exactly as `purs` treats it. Eq and Ord must expand fields too; a rule
@@ -194,6 +198,18 @@ the rule.
 and `compare1 = compare`, typed at the applied argument, so the matching
 monomorphic instance supplies the dictionary.
 
+Eq and Ord share a traversal of each synonym-expanded constructor field.
+A closed record is decomposed recursively in canonical label order, including
+record constructor applications and closed row-tail aliases. Empty records
+contribute True or EQ. A leaf whose immediate type application head is a type
+variable uses `eq1` or `compare1`; other leaves use `eq` or `compare` through
+ordinary checked evidence. Ord combines the leaves lexicographically.
+An open record stays one ordinary Eq/Ord obligation over its full type, so
+unknown tail fields are never omitted. The higher-kinded method lookup and
+generated projections use the same traversal. Generated accesses retain the
+local derivation-site range, including when a field type expands an imported
+alias.
+
 ### Newtype deriving
 
 `derive newtype instance C ... T` resolves `T` to a locally declared newtype,
@@ -230,6 +246,11 @@ resolved by the rule and the instance is recorded with a concrete final
 argument, so instance-head validation and the solver never see a derivable
 wildcard. Instance recording must not special-case a class identity to tolerate
 one.
+
+The successful producer publishes the solved head and context through the
+closed instance interface described in [type inference](type-inference.md).
+Importers consume that fact; they do not repeat deriving or interpret the
+original wildcard as a fresh representation argument.
 
 ### Diagnostics
 

@@ -3,7 +3,16 @@ use psrs_span::TextRange;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TypeCheckErrorKind {
     InvalidHir,
+    /// Retains the common kind owner's cause without reclassifying it as a
+    /// different type error or discarding its internal diagnostic identity.
+    KindDenotation(psrs_kind::KindDenotationError),
+    /// Keeps internal solver ownership/scope failures distinct from source
+    /// kind mismatches, while preserving the owning equation's exact cause.
+    KindSolver(psrs_kind::KindError),
     TypeMismatch,
+    /// A record literal or update repeats a field label. Type rows and record
+    /// patterns have their own occurrence semantics and do not use this error.
+    DuplicateLabel,
     /// A binding would give a type a kind its recorded kind does not admit, so
     /// the kind equation `bind_type_variable` solves has no solution.
     KindsDoNotUnify,
@@ -133,6 +142,13 @@ impl TypeCheckWarning {
 }
 
 impl TypeCheckError {
+    pub(super) fn from_kind_denotation(error: psrs_kind::KindDenotationError) -> Self {
+        Self::new(
+            TypeCheckErrorKind::KindDenotation(error),
+            error.span,
+            error.message,
+        )
+    }
     pub(super) fn new(
         kind: TypeCheckErrorKind,
         span: TextRange,
@@ -175,6 +191,8 @@ impl TypeCheckErrorKind {
                 | TypeCheckErrorKind::PossiblyInfiniteCoercibleInstance
                 | TypeCheckErrorKind::TypeMismatch
                 | TypeCheckErrorKind::KindsDoNotUnify
+                | TypeCheckErrorKind::KindDenotation(_)
+                | TypeCheckErrorKind::KindSolver(_)
         )
     }
 
@@ -208,7 +226,10 @@ impl TypeCheckErrorKind {
     ///   unmapped.
     pub fn error_code(&self) -> Option<&'static str> {
         Some(match self {
+            TypeCheckErrorKind::KindDenotation(error) => return error.official_error_code(),
+            TypeCheckErrorKind::KindSolver(error) => return error.official_error_code(),
             TypeCheckErrorKind::TypeMismatch => "TypesDoNotUnify",
+            TypeCheckErrorKind::DuplicateLabel => "DuplicateLabel",
             TypeCheckErrorKind::KindsDoNotUnify => "KindsDoNotUnify",
             TypeCheckErrorKind::OccursCheck => "InfiniteType",
             TypeCheckErrorKind::SkolemEscape => "EscapedSkolem",

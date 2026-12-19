@@ -44,11 +44,15 @@ pub(super) struct InferredExpr {
 pub(super) enum InferredExprKind {
     Local(LocalId),
     Global(SymbolId),
-    Integer(i32),
+    /// A source mathematical integer, before the representability check that
+    /// permits finalization to THIR's signed runtime literal.
+    Integer(psrs_span::IntegerLiteral),
     Number(String),
     Boolean(bool),
     String(String),
     Char(char),
+    /// A computation that never returns a value, at its checked context type.
+    Trap,
     Array(Vec<InferredExpr>),
     Record(Vec<(String, InferredExpr)>),
     RecordUpdate {

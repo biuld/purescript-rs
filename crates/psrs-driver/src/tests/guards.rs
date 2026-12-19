@@ -387,7 +387,7 @@ fn official_guard_and_case_sources_lower_through_p2() {
 fn user_defined_false_otherwise_does_not_prove_guard_coverage() {
     let constants =
         "module Boolean.Constants (otherwise) where\notherwise :: Boolean\notherwise = false\n";
-    let alias = "module Boolean.Alias (otherwise) where\nimport Boolean.Constants (otherwise)\n";
+    let alias = "module Boolean.Alias (module Constants) where\nimport Boolean.Constants (otherwise) as Constants\n";
     let main = "module Main where\nimport Boolean.Alias (otherwise)\nread :: Int -> Int\nread n\n  | otherwise = n\nmain = read 1\n";
     let errors = compile_program_sources_with_prelude(&[
         ("Boolean.Constants.purs", constants),

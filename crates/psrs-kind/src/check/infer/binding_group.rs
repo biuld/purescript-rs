@@ -1,4 +1,4 @@
-//! Strongly connected groups of one module's type declarations.
+//! Strongly connected groups of the program's type declarations.
 //!
 //! Inside a group, inferred parameter kinds stay shared. That is what lets
 //! `type B a = F A` solve `A`'s parameter, and what the occurs check reads on
@@ -10,12 +10,12 @@
 use super::*;
 use std::collections::HashSet;
 
-/// Group number of each local declaration, and the declarations in an order
+/// Group number of every program declaration, and the declarations in an order
 /// that checks a group after the groups it references.
-pub(super) fn order(module: &hir::Module) -> (HashMap<TypeId, u32>, Vec<TypeId>) {
-    let source: Vec<TypeId> = module
-        .types
+pub(super) fn order(modules: &[hir::Module]) -> (HashMap<TypeId, u32>, Vec<TypeId>) {
+    let source: Vec<TypeId> = modules
         .iter()
+        .flat_map(|module| &module.types)
         .map(|declaration| declaration.id)
         .collect();
     let local: HashSet<TypeId> = source.iter().copied().collect();
@@ -24,7 +24,7 @@ pub(super) fn order(module: &hir::Module) -> (HashMap<TypeId, u32>, Vec<TypeId>)
         position.insert(*id, index);
     }
     let mut edges = HashMap::new();
-    for declaration in &module.types {
+    for declaration in modules.iter().flat_map(|module| &module.types) {
         let mut referenced = declaration_references(declaration);
         referenced.retain(|id| local.contains(id));
         referenced.sort_by_key(|id| position.get(id).copied().unwrap_or(usize::MAX));
@@ -49,7 +49,7 @@ pub(super) fn order(module: &hir::Module) -> (HashMap<TypeId, u32>, Vec<TypeId>)
 
 impl Checker<'_> {
     /// Whether `id` is in the binding group of the declaration being checked.
-    /// A declaration this module does not define is outside the group.
+    /// An imported checked declaration outside this program is outside the group.
     pub(super) fn same_kind_group(&self, id: TypeId) -> bool {
         let Some(current) = self.current_type else {
             return false;

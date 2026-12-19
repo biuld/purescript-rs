@@ -33,10 +33,12 @@ fn verify_expr_scope_inner(
         ExprKind::Local(_)
         | ExprKind::Global(_)
         | ExprKind::Integer(_)
+        | ExprKind::SourceInteger(_)
         | ExprKind::Number(_)
         | ExprKind::Boolean(_)
         | ExprKind::String(_)
-        | ExprKind::Char(_) => {}
+        | ExprKind::Char(_)
+        | ExprKind::Trap => {}
         ExprKind::Array(elements) => {
             let binders = leading_foralls(types, expression.ty);
             for element in elements {

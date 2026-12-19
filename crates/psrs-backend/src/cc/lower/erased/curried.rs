@@ -137,8 +137,8 @@ impl FunctionLowerer<'_> {
             span,
         });
         let mut inner_arguments = Vec::with_capacity(source_parameters.len());
-        for index in 0..prefix {
-            let capture = inner.fresh(source_shape.parameters[index]);
+        for (index, &parameter) in source_shape.parameters[..prefix].iter().enumerate() {
+            let capture = inner.fresh(parameter);
             inner_assignments.push(Assignment {
                 destination: capture,
                 kind: AssignmentKind::ClosureGetCapture {

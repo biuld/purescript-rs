@@ -216,8 +216,8 @@ impl FunctionLowerer<'_> {
         }
         if self.module.is_record_type(source_type) && self.module.is_record_type(destination_type) {
             let (Some(source_fields), Some(destination_fields)) = (
-                self.module.record_fields(source_type),
-                self.module.record_fields(destination_type),
+                self.module.record_projection_fields(source_type),
+                self.module.record_projection_fields(destination_type),
             ) else {
                 return Err(conversion_error(
                     span,

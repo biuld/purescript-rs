@@ -235,8 +235,10 @@ impl Checker {
         declaration: &hir::Declaration,
         residual: &[usize],
     ) {
-        let constraints = self
-            .retained_constraints(residual)
+        let Some(retained) = self.retained_constraints(residual, declaration.span) else {
+            return;
+        };
+        let constraints = retained
             .iter()
             .map(|constraint| self.display_constraint(constraint.class_id, &constraint.arguments))
             .collect::<Vec<_>>()
@@ -289,14 +291,25 @@ impl Checker {
             // One dictionary parameter per retained constraint, in source order.
             // The wanteds keep their own indices, so the evidence the body
             // already refers to now names these parameters.
-            member.parameters = self.abstract_dictionaries(&member.residual);
+            let Some(parameters) = self.abstract_dictionaries(&member.residual, declaration.span)
+            else {
+                return;
+            };
+            member.parameters = parameters;
+            let Some(obligations) = self.residual_wanted(&member.residual, declaration.span) else {
+                return;
+            };
             self.check_residual_ambiguity(
-                &self.residual_wanted(&member.residual),
+                &obligations,
                 &value.ty,
                 &declaration.name,
                 declaration.name_span,
             );
-            self.retained_constraints(&member.residual)
+            let Some(retained) = self.retained_constraints(&member.residual, declaration.span)
+            else {
+                return;
+            };
+            retained
         };
         let scheme = self.generalize(&member.quantified, &monomorphic, &retained, TOP_LEVEL);
         let value = self.wrap_dictionary_lambdas(value, &member.parameters);

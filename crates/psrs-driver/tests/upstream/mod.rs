@@ -1,10 +1,14 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod applied_backtick;
 mod coercion;
+mod conflict_diagnostics;
 mod deriving;
+mod export_assembly;
 mod guard_continuations;
 mod import_aliases;
+mod import_provenance;
 mod inferred_imports;
 mod library_foreign;
 mod rank_n;
@@ -13,8 +17,12 @@ mod record_kinds;
 mod reflectable;
 mod reports;
 mod residual_constraints;
+mod row_multiplicity;
 mod rows;
+mod scope_extraction;
+mod self_exports;
 mod symbol_reflection;
+mod unreachable_instances;
 
 type SourceFile = (&'static str, &'static str);
 type SourceSet<'a> = &'a [SourceFile];

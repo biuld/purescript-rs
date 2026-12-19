@@ -182,7 +182,7 @@ reject malformed input, and a WIT `list<u8>` is an `Array Int` rather than text.
   (1), `CycleInModules` (1), `UnknownImport` (1),
   `UnknownImportDataConstructor` (1), `UnknownExport` (1),
   `UnknownExportDataConstructor` (1), `ModuleNotFound` (1),
-  `IncorrectAnonymousArgument` (4).
+  `IncorrectAnonymousArgument` (4), `CannotUseBindWithDo` (2).
 - **Goal:** A module loader and namespace resolution: values, types,
   constructors, classes, imports with `hiding`/`as`, export lists, and
   dependency cycles.
@@ -214,7 +214,59 @@ member signatures associate with the following equation group and are checked
 against the method type specialized by the instance head. Broader pattern
 binding support remains incomplete.
 
-**Measured current result (2026-10-22, annotations oracle, vendored corpus, after anonymous arguments):** **76/76** failing cases agree. The move from 72/72 is `IncorrectAnonymousArgument` 4/4: `failing/AnonArgument1.purs`, `failing/AnonArgument2.purs`, `failing/AnonArgument3.purs`, and `failing/OperatorSections2.purs`. A parenthesized operator is a section only when `_` is an immediate operand, so `(_ + 2 * 3)` still resolves and `(_ * 4 + 1)` reports `IncorrectAnonymousArgument` rather than `UnknownName`. The other resolution codes are unchanged, including `UnknownName` 22/22. Passing resolution stayed 403/413; the remaining 10 are 6 P3 resolve and 4 P0 lex, with no harness, missing-library, or unusable-sibling blockers. The same run remeasured L3 at 50/50, L4 at 62/62, and L5 at 101/101 (163 measured cases). Epic #77 stays open.
+**Current remeasurement (2026-11-05, whole-use kind renaming):** L2 retains
+**78/78** failing and **409/413** passing. All frontend boards retain their
+counts; mandatory-runtime workspace validation passes 2691 tests with zero
+failures. Full runtime retains **334/340** without lost agreement or changed
+residual observations. The earlier recoveries of TypeSynonymsInKinds and
+PolykindBindingGroup2 remain accepted. See
+[kind-normal-forms acceptance](../implementation/frontend/kind-normal-forms.md).
+
+**Previous measured result (2026-11-02, frozen release annotations oracle,
+qualified sequencing):** **78/78** failing cases agree, including the newly
+tracked `CannotUseBindWithDo` **2/2** (`BindInDo` and `BindInDo-2`). This expands
+the tracked diagnostic scope from 76 to 78 cases. Passing resolution remains
+**409/413**, with four P0 lex blockers and no harness or missing-library
+blocker. The same frozen release measurement retains L1 904/908, L3 50/50,
+L4 65/65, L5 101/101 and roles 12/12. Formatting, all-target Clippy and the
+mandatory-runtime workspace pass (2579 tests, zero failures). See the
+[qualified-sequencing evidence](../implementation/frontend/qualified-sequencing.md).
+The complete frozen runtime run recovers `QualifiedDo` and `QualifiedAdo`,
+reaching **332/340** with no lost agreement or changed residual failure
+observations; the full runtime gate remains open.
+
+**Previous result (2026-10-29, release annotations oracle, common scope
+integration):** **76/76** failing cases agree and passing resolution is
+**409/413**. The remaining four passing blockers are P0 lexing, with no harness
+or missing-library blocker. L1 remains 904/908, L3 50/50, L4 65/65, L5 101/101
+and roles 12/12. The separate full frozen runtime measurement recovers
+`ResolvableScopeConflict` and `ResolvableScopeConflict3`, reaching 325/340 with
+no loss. The [#186 evidence](../implementation/frontend/import-provenance.md)
+records the common relation, P3 warnings, corrected target-owned WASI facade,
+and completed conflict-diagnostic correction. The final frozen runtime run
+retains 325/340 with no loss; local scope-topic acceptance is complete, while
+the full runtime gate remains open.
+
+**Previous result (2026-10-27, annotations oracle, after module self
+exports):** **76/76** failing cases agree and passing resolution is **407/413**.
+The complete local declaration interface is shared with implicit exports;
+`ModuleExportSelf` and its support module now resolve. The six remaining
+passing-file blockers are two P3 resolve and four P0 lex, with no harness or
+missing-library blocker. The same frozen release run retains L1 904/908,
+L3 50/50, L4 65/65, L5 101/101 and roles 12/12. See
+[#185 acceptance](../implementation/frontend/module-self-exports.md). Runtime
+acceptance is measured separately: the complete self-export run is 323/340,
+recovering `ModuleExportSelf` with no lost agreement.
+
+**Previous result (2026-10-25, annotations oracle, after declaration
+namespaces):** **76/76** failing cases agree. Passing resolution moves from
+403/413 to **405/413**: type and data-constructor names remain distinct in
+`TypedWhere` and `GenericsRep`, while class collisions with both namespaces
+still report their existing codes. The eight remaining passing-file blockers
+are four P3 resolve and four P0 lex, with no missing-library or harness
+blockers. See [#181 acceptance](../implementation/frontend/declaration-namespaces.md).
+
+**Previous result (2026-10-22, annotations oracle, vendored corpus, after anonymous arguments):** **76/76** failing cases agree. The move from 72/72 is `IncorrectAnonymousArgument` 4/4: `failing/AnonArgument1.purs`, `failing/AnonArgument2.purs`, `failing/AnonArgument3.purs`, and `failing/OperatorSections2.purs`. A parenthesized operator is a section only when `_` is an immediate operand, so `(_ + 2 * 3)` still resolves and `(_ * 4 + 1)` reports `IncorrectAnonymousArgument` rather than `UnknownName`. The other resolution codes are unchanged, including `UnknownName` 22/22. Passing resolution stayed 403/413; the remaining 10 are 6 P3 resolve and 4 P0 lex, with no harness, missing-library, or unusable-sibling blockers. The same run remeasured L3 at 50/50, L4 at 62/62, and L5 at 101/101 (163 measured cases). Epic #77 stays open.
 
 **Measured (annotations oracle, vendored v0.15.16 corpus, 2026-10-03):**
 `PSRS_ORACLE=annotations cargo test -p psrs-driver --test suite
@@ -829,7 +881,438 @@ the code reference and an immutable capture array.
   per program. Runtime output is recorded, not compared with upstream goldens.
 - **Prerequisite:** M2–M6.
 
-**Progress (remeasured 2026-10-25, catchable initialization errors):** **316 of 340**
+**Progress (remeasured 2026-11-07, program-wide kind declaration ordering):**
+**334 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The seventeenth complete frozen release run retains 334/340 with no recovery,
+lost agreement or changed residual failure observation. The six blockers remain
+two P5 typecheck, one P5 kind check, two DEC-16 P0 lex programs and the unchanged
+TCOMutRec assertion trap. All 365 roots, 25 FFI exclusions and 74 support sources
+are accounted for, with no incomplete compiler verdict. Four workers complete in
+2096.838 seconds; BigFunction executes in 42.847 seconds under the original
+compiler-only 8 GiB / 90-second bound. Corpus, runner, engine, limits and the
+locked library are unchanged. All 1302 compiler inputs and 73 additional
+validation inputs match the frozen uncommitted v17 snapshot; all 439 corpus
+sources and 483 library payload files are verified.
+
+Declaration SCCs now span the complete program, so a child module cannot
+instantiate its parent's unfinished kind merely because it appears first.
+Two new regressions fail before this change and pass afterwards; four complete
+native compile observations agree with purs 0.15.16, fixing one input-order
+false acceptance of a superclass kind conflict. Mandatory-runtime workspace
+validation passes **2693 tests, zero failures, seven ignored across 79 targets**;
+formatting, all-target Clippy and all frontend boards pass with unchanged counts.
+This is a correctness repair and a remeasurement, not a runtime recovery or
+completion of the P5 semantic migration. The full runtime gate remains open.
+See the [kind-normal-forms record](../implementation/frontend/kind-normal-forms.md).
+
+**Previous progress (remeasured 2026-11-05, whole-use kind renaming):**
+**334 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The complete sixteenth frozen release run retains the preceding 334/340, with
+no recovered or lost agreements and no changed residual failure observations.
+All 365 roots, 25 unchanged FFI exclusions and 74 support sources are accounted
+for. Remaining six: NewtypeInstance and PolykindInstanceDispatch at P5 typecheck,
+Rank2Kinds at P5 kind check, StringEdgeCases and StringEscapes at DEC-16 P0 lex,
+and the unchanged TCOMutRec assertion trap. No incomplete compiler verdict remains.
+Four workers complete in 2106.561 seconds; BigFunction executes in
+43.860 seconds under its original compiler-only 8 GiB / 90-second bound.
+All other limits, corpus hashes, runner and locked library are unchanged.
+
+Scheme use now shares one kind renaming through its invisible and visible
+binders, structural quantifiers, body and constraints. Structural opening keeps
+free context kinds; it does not instantiate them as new scheme parameters.
+The [kind-normal-forms record](../implementation/frontend/kind-normal-forms.md)
+retains the direct failing baseline, alias and scope controls, and the binding
+behavior regression. Complete mandatory-runtime workspace validation passes
+**2691 tests, zero failures**, with seven ignored across 79 targets. Formatting,
+all-target Clippy, all frontend boards and original raw native cohorts pass
+their checks with unchanged counts. The full audit verifies 1301 compiler inputs,
+73 additional validation inputs, all 439 corpus sources and 483 unchanged locked
+library payloads. All 1374 validated inputs match the frozen uncommitted snapshot;
+no new committed revision is claimed. The lock remains e3ff8e6 /
+`fnv1a64-v1:fdb4277b63c2ecb3`. Completion date is 2026-11-05 in Asia/Shanghai.
+Output is recorded, not compared with upstream goldens. Source semantic kind
+arguments, complete checked interfaces, KN-09, #101 and the full gate remain open.
+
+**Previous progress (remeasured 2026-11-05, given evidence scope):**
+**334 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The complete fifteenth frozen release run recovers unchanged
+PolykindBindingGroup2 against the preceding 333/340, with no lost agreement or
+changed residual failure observations. All 365 roots, 25 unchanged FFI exclusions
+and 74 support sources are accounted for. The remaining six are two P5 typecheck
+cases (NewtypeInstance and PolykindInstanceDispatch), one P5 kind check
+(Rank2Kinds), two DEC-16 P0 lex cases (StringEdgeCases and StringEscapes), and
+the unchanged TCOMutRec assertion trap. No incomplete compiler verdict remains.
+Four workers complete in 2097.795 seconds; BigFunction executes in
+43.685 seconds under its original compiler-only 8 GiB / 90-second bound.
+All other limits, corpus hashes, runner and locked library are unchanged.
+
+Given scopes now add dictionary evidence without making caller-owned type
+unknowns rigid; explicit quantifiers retain their own rigidity. Maintained
+native positive and negative controls and actual dictionary-method executions
+are recorded in [given-scope acceptance](../implementation/frontend/given-scope.md).
+An additional two-module replay executes the same behavior across imports.
+Mandatory-runtime workspace validation passes **2686 tests, zero failures**,
+with seven ignored across 79 targets; formatting, all-target Clippy, all
+frontend boards and original raw native cohorts pass their checks with unchanged
+counts. The full audit verifies 1300 archived compiler inputs, 73 additional
+validation inputs, 439 corpus sources and 483 unchanged locked library payloads.
+All 1373 validated inputs match the frozen uncommitted worktree; no new committed
+revision is claimed. The lock remains e3ff8e6 / `fnv1a64-v1:fdb4277b63c2ecb3`.
+Completion date is 2026-11-05 in Asia/Shanghai. Output is recorded, not compared
+with upstream goldens. KN-09, #101 and the full runtime gate remain incomplete.
+
+**Previous progress (remeasured 2026-11-05, source kind-template refinement):**
+**333 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The complete fourteenth frozen release run retains the preceding 333/340 with
+no recovered or lost agreements and no changed residual failure observations.
+All 365 roots, 25 unchanged FFI exclusions and 74 support sources are accounted
+for. The remaining seven retain the decomposition below: three P5 typecheck,
+one P5 kind check, two DEC-16 P0 lex cases and the TCOMutRec assertion trap.
+No incomplete compiler verdict remains. Four workers complete in 2057.173
+seconds; BigFunction executes in 43.621 seconds under its original compiler-only
+8 GiB / 90-second bound. All other limits, corpus hashes, runner and locked
+library are unchanged.
+
+The source producer now checks provisional normalized declaration-kind values
+before generalization, preserving shared equations that determine inner forall
+sorts. Failed schemas cannot be republished by missing-head recovery. The
+[kind-normal-forms record](../implementation/frontend/kind-normal-forms.md)
+contains the independent before/after public-API schema probe, native compile
+controls and five new regression tests. Mandatory-runtime workspace validation
+passes **2683 tests, zero failures**, with seven ignored across 79 targets;
+formatting, all-target Clippy and all frontend boards pass with unchanged counts.
+The audit verifies 1299 archived compiler inputs, 72 additional validation inputs,
+439 corpus sources and 483 unchanged locked library payloads. The complete
+1371-input snapshot matches the validated uncommitted worktree; no new committed
+revision is claimed. The lock remains e3ff8e6 / `fnv1a64-v1:fdb4277b63c2ecb3`.
+Completion date is 2026-11-05 in Asia/Shanghai. Output is recorded, not compared
+with upstream goldens. Full source/P5 elaboration, subsumption integration,
+generalization and interface evidence remain open under KN-09; #101 and the
+full runtime gate remain incomplete.
+
+**Previous progress (remeasured 2026-11-05, kind normal forms):**
+**333 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The complete frozen release run recovers unchanged `TypeSynonymsInKinds.purs`
+against accepted 332/340 with no lost agreement. All 365 roots, 25 unchanged
+FFI exclusions and 74 support sources are accounted for. The remaining seven
+are three P5 typecheck cases (`NewtypeInstance`, `PolykindBindingGroup2`,
+`PolykindInstanceDispatch`), one P5 kind case (`Rank2Kinds`), two P0 lex cases
+(the DEC-16 string differences) and the unchanged `TCOMutRec` assertion trap.
+NewtypeInstance's residual observation changes from UndefinedTypeVariable at
+P5 kind checking to inability to infer a monomorphic type at P5 type checking;
+the other six residual observations are unchanged.
+
+No incomplete compiler verdict remains. Four workers complete in 2059.842
+seconds under unchanged compiler, guest and stack limits; BigFunction executes
+in 41.095 seconds with its original compiler-only 8 GiB / 90-second bound.
+Completion date is 2026-11-05 in Asia/Shanghai. Corpus hashes, locked library,
+runner and exclusions match the accepted baseline. The audit verifies 1297
+compiler inputs, 72 additional validation inputs, 439 corpus sources and 483
+locked library payloads. The 1369-input frozen snapshot matches the validated
+worktree; this measurement does not claim a new committed revision.
+
+Mandatory-runtime workspace validation passes **2678 tests, zero failures**,
+with seven ignored tests across 79 targets. Formatting, all-target Clippy and
+all frozen frontend boards pass: L1 904/908, L2 failing 78/78 and passing
+409/413, L3 50/50, L4 65/65, L5 101/101 and roles 12/12. Lock e3ff8e6 /
+`fnv1a64-v1:fdb4277b63c2ecb3` is unchanged. Output is recorded, not compared
+with upstream goldens.
+
+The [kind-normal-forms record](../implementation/frontend/kind-normal-forms.md)
+retains raw native differences and the DEC-28 alpha-equivalence correction.
+Alias normalization, semantic sort checking and scope operations provide
+foundation evidence; full P5 semantic argument production, directional
+subsumption, generalization and checked interfaces remain incomplete. Neither
+KN-09, broader #101/BE-04 coverage nor the full runtime gate is complete.
+
+**Previous progress (remeasured 2026-11-02, qualified sequencing):**
+**332 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The complete frozen release run recovers unchanged `QualifiedDo.purs` and
+`QualifiedAdo.purs` against accepted 330/340, with no lost agreement or changed
+residual failure observations. All 365 roots, 25 unchanged FFI exclusions and
+74 support sources are accounted for. The remaining eight are two P5 typecheck,
+three P5 kind check, two P0 lex and the unchanged `TCOMutRec` assertion trap.
+No incomplete compiler verdict remains. Four workers complete in 1741.172
+seconds under unchanged compiler, guest and stack limits; `BigFunction` retains
+its original compiler-only 8 GiB / 90-second bound. Completion date is 2026-11-02
+in Asia/Shanghai.
+The [qualified-sequencing acceptance](../implementation/frontend/qualified-sequencing.md) records QN-01 through QN-08:
+CST preserves qualifiers and keyword projections, AST retains lexical scopes,
+P3 resolves only required ordinary operators and P4 constructs applications.
+Generated wildcard parameters cannot capture legal source names. The frozen
+28-case native replay agrees, 17 combined values and two exact-source hygiene
+programs execute, and ordinary indexed classes execute both operation families
+while incompatible index transitions reject before erasure. Both official
+qualified programs also execute in the focused 5/5 runtime cohort.
+Mandatory-runtime workspace validation passes 2579 tests with zero failures;
+formatting, all-target Clippy and all frozen frontend boards pass. L2 expands
+to 78/78 by newly tracking `CannotUseBindWithDo` 2/2; passing resolution remains
+409/413, L1 904/908, L3 50/50, L4 65/65, L5 101/101 and roles 12/12.
+The complete input audit verifies 1269 compiler inputs, 50 separate source/JSON
+fixtures, 439 corpus sources, 483 unchanged locked library payloads and the
+archived runner. Its unified validated input snapshot has 1320 entries.
+Lock e3ff8e6 / `fnv1a64-v1:fdb4277b63c2ecb3` and the official corpus are
+unchanged. Output is recorded, not compared with upstream goldens.
+Local sequencing acceptance does not complete FE-05, BE-01, #101 or the full
+runtime gate.
+
+**Previous progress (remeasured 2026-11-01, exact source integer literals):**
+**330 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The complete frozen release run recovers unchanged `NegativeIntInRange.purs`
+against accepted 329/340, with no lost agreement or changed residual failure
+observations. The measurement finishes on 2026-11-01 in Asia/Shanghai. All 365
+roots, 25 unchanged FFI exclusions and 74 support sources are accounted for.
+The remaining ten are four P5 typecheck, three P5 kind check, two P0 lex and
+the unchanged `TCOMutRec` assertion trap. No incomplete compiler verdict remains.
+`BigFunction` still executes within its original compiler-only 8 GiB /
+90-second bound; all compiler, guest, stack and worker limits are unchanged.
+Four workers complete in 1739.039 seconds.
+The [integer-literal acceptance](../implementation/frontend/integer-literal-range.md)
+and `/tmp/psrs-int-literal-runtime-full-v2/acceptance-audit.json` verify 1258
+compiler inputs, 48 separate source/JSON fixture inputs, 439 corpus sources and
+483 unchanged locked library payloads, plus the archived runner. The complete
+validated input snapshot has 1307 entries. Lock e3ff8e6 /
+`fnv1a64-v1:fdb4277b63c2ecb3` and the official corpus are unchanged.
+Final mandatory-runtime workspace validation passes 2565 tests with zero
+failures; formatting, all-target Clippy and all release frontend boards pass,
+retaining L1 904/908, L2 failing 76/76 and passing 409/413, L3 50/50, L4 65/65,
+L5 101/101 and roles 12/12. Frozen replay agrees with all 32 native reference
+probes; the official range rejection remains `IntOutOfRange`. A numeric source
+program comparing all 15 accepted values actually executes under required
+Wasmtime and pinned native Prelude/Node. IR-01 through IR-07 have complete
+local acceptance; broader #101/BE-04 coverage and the full runtime gate remain
+open. Output is recorded rather than compared with upstream goldens.
+
+**Previous progress (2026-10-31, bounded guarded-case compilation):**
+**329 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The complete frozen release run recovers unchanged `BigFunction.purs` against
+accepted 328/340, with no lost agreement or changed residual failure
+observations. All 365 roots, 25 unchanged FFI exclusions and 74 support sources
+are accounted for. The remaining 11 are five P5 typecheck, three P5 kind check,
+two P0 lex and the unchanged `TCOMutRec` assertion trap. No case remains without
+a compiler verdict. BigFunction executes under its original compiler-only
+8 GiB / 90-second bound and the same guest and engine-stack limits.
+Four workers complete in 1712.825 seconds.
+The [#101 guarded-case acceptance](../implementation/frontend/guard-helper-capture.md)
+and `/tmp/psrs-guard-helper-runtime-full-v3/acceptance-audit.json` verify 1248
+compiler inputs, six separate validation fixtures, 439 corpus sources and all
+483 unchanged locked library payloads. Lock e3ff8e6 /
+`fnv1a64-v1:fdb4277b63c2ecb3` and the official corpus are unchanged.
+Required-runtime workspace validation passes 2544 tests with zero failures;
+formatting, all-target Clippy and all release frontend boards pass, retaining
+L1 904/908, L2 failing 76/76 and passing 409/413, L3 50/50, L4 65/65, L5 101/101
+and roles 12/12. This local slice has complete acceptance; broader #101 source
+coverage and the full runtime gate remain open. Output is recorded rather than
+compared with upstream goldens.
+
+**Previous progress (2026-10-31, applied backtick functions):**
+**328 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The complete frozen release run recovers unchanged `ExtendedInfixOperators.purs`
+against accepted 327/340, with no lost agreement or changed residual failure
+observations. All 365 roots, 25 unchanged FFI exclusions and 74 support sources
+are accounted for. The remaining 12 are five P5 typecheck, three P5 kind check,
+two P0 lex, the unchanged `TCOMutRec` assertion trap and `BigFunction` without a
+compiler verdict after allocation failure under its existing 8 GiB bound.
+Four workers complete in 1722.284 seconds under unchanged compiler/guest limits.
+The [#189 acceptance](../implementation/frontend/applied-backtick-functions.md)
+and `/tmp/psrs-applied-backtick-runtime-full/acceptance-audit.json` verify 1247
+compiler inputs, six separate validation fixtures, 439 corpus sources and all
+483 unchanged locked library payloads. Lock e3ff8e6 /
+`fnv1a64-v1:fdb4277b63c2ecb3` and the official corpus are unchanged from the
+baseline. Required-runtime workspace validation passes 2539 tests with zero
+failures; formatting, all-target Clippy and all release frontend boards pass,
+retaining L1 904/908, L2 failing 76/76 and passing 409/413, L3 50/50, L4 65/65,
+L5 101/101 and roles 12/12. Local topic acceptance is complete; the full runtime
+gate remains open. Output is recorded rather than compared with upstream goldens.
+
+**Previous progress (2026-10-31, repeated type-row occurrences):**
+**327 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The complete frozen release run recovers unchanged `DuplicateProperties.purs`
+against accepted 326/340, with no lost agreement or changed residual failure
+observations. All 365 roots, 25 unchanged FFI exclusions and 74 support sources
+are accounted for. The remaining 13 are six P5 typecheck, three P5 kind check,
+two P0 lex, the unchanged `TCOMutRec` assertion trap and `BigFunction` without a
+compiler verdict after allocation failure under its existing 8 GiB bound.
+Four workers complete in 1721.267 seconds under unchanged compiler/guest limits.
+The [#188 acceptance](../implementation/frontend/row-multiplicity.md) and
+`/tmp/psrs-row-multiplicity-runtime-full/acceptance-audit.json` verify 1243
+compiler inputs, six separate validation fixtures, 439 corpus sources and all
+483 unchanged locked library payloads. Lock e3ff8e6 /
+`fnv1a64-v1:fdb4277b63c2ecb3` and the official corpus are unchanged from the
+baseline. Required-runtime workspace validation passes 2532 tests with zero
+failures; formatting, all-target Clippy and all release frontend boards pass,
+retaining L1 904/908, L2 failing 76/76 and passing 409/413, L3 50/50, L4 65/65,
+L5 101/101 and roles 12/12. Local topic acceptance is complete; the full runtime
+gate remains open. Output is recorded rather than compared with upstream goldens.
+
+**Previous progress (2026-10-30, typed unreachable instance dictionaries):**
+**326 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The complete frozen release run recovers unchanged `4483.purs` against the
+accepted 325/340 baseline, with no lost agreement or changed residual failure
+observations. All 365 roots, 25 unchanged FFI exclusions and 74 support sources
+are accounted for. The remaining 14 are seven P5 typecheck, three P5 kind check,
+two P0 lex, the unchanged `TCOMutRec` assertion trap and `BigFunction` without a
+compiler verdict after allocation failure under its existing 8 GiB bound.
+Four workers complete in 1754.677 seconds under unchanged compiler and guest
+limits. The [#187 acceptance](../implementation/frontend/unreachable-instance-dictionaries.md)
+and `/tmp/psrs-fail-empty-instance-runtime-full/acceptance-audit.json` verify
+1241 compiler inputs, six separate validation fixtures, 439 corpus sources and
+all 483 locked library payloads. The corpus and library are unchanged from the
+baseline (lock e3ff8e6 / `fnv1a64-v1:fdb4277b63c2ecb3`). Required-runtime workspace
+validation passes 2498 tests; formatting, all-target Clippy and release frontend
+boards pass, retaining L1 904/908, L2 failing 76/76 and passing 409/413, L3 50/50,
+L4 65/65, L5 101/101 and roles 12/12. Topic acceptance is complete locally;
+the full runtime gate remains open. Output is recorded rather than compared
+with upstream goldens.
+
+**Previous progress (2026-10-29, final common scope and diagnostic correction):**
+**325 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The final frozen suite recovers `ResolvableScopeConflict` and
+`ResolvableScopeConflict3` against 323/340, with no loss or changed residual
+failure observations. It also preserves all 325 agreements from the preceding
+common-scope checkpoint. All 365 roots, 25 unchanged FFI exclusions and 74
+support sources are accounted for. The remaining 15 are eight P5 typecheck,
+three P5 kind check, two P0 lex, the unchanged `TCOMutRec` assertion trap and
+`BigFunction` without a compiler verdict after allocation failure under its
+existing 8 GiB bound. The four-worker run exits zero in 1748.934 seconds with
+unchanged compiler and guest limits. The
+[#186 acceptance](../implementation/frontend/import-provenance.md) and
+`/tmp/psrs-common-scope-diagnostics-runtime-full/acceptance-audit.json` audit
+439 corpus sources, 1238 compiler inputs, three separate validation fixtures
+and 483 package payloads. Lock e3ff8e6 / `fnv1a64-v1:fdb4277b63c2ecb3` retains
+the explicit target-facade repair: 477 old payloads unchanged, two target-owned
+payloads changed, four conformance additions and no official upstream source
+changes. Final mandatory-runtime Rust validation passes 2475 tests; formatting,
+all-target workspace Clippy and release frontend boards pass. L2 remains
+76/76 failing and 409/413 passing. The scope topic has complete local acceptance;
+the runtime gate remains open for the remaining programs. Output is recorded,
+not compared with upstream goldens.
+
+**Previous progress (2026-10-29, initial frozen common scope integration):**
+**325 of 340** non-FFI programs compile, validate and run, all exiting zero.
+`ResolvableScopeConflict` and `ResolvableScopeConflict3` recover against the
+323/340 baseline, with no lost agreement or changed residual failure
+observations. All 365 roots, 25 unchanged FFI exclusions and 74 support sources
+are accounted for. The remaining 15 are eight P5 typecheck, three P5 kind check,
+two P0 lex, the unchanged `TCOMutRec` assertion trap and `BigFunction` without
+a compiler verdict after allocation failure under its existing 8 GiB bound.
+The four-worker run exits zero in 1745.868 seconds under unchanged compiler and
+guest limits. The [#186 evidence](../implementation/frontend/import-provenance.md)
+and `/tmp/psrs-common-scope-runtime-full/acceptance-audit.json` audit 439 corpus
+sources, 1236 compiler inputs, the separate validation fixture and 483 package
+payloads. Lock e3ff8e6 / `fnv1a64-v1:fdb4277b63c2ecb3` corrects the target WASI
+umbrella: 477 old payloads are unchanged, two target payloads changed, and four
+conformance payloads were added; official upstream sources are unchanged.
+The old accepted compiler with that new package still rejects both targets at
+P3. Release frontend measurements are L1 904/908, L2 failing 76/76 and passing
+409/413, L3 50/50, L4 65/65, L5 101/101 and roles 12/12. This frozen checkpoint
+predates the additional conflict-diagnostic correction; its final validation
+and #186 topic acceptance remain open. Runtime output is recorded rather than
+compared with upstream goldens.
+
+**Previous progress (remeasured 2026-10-27, complete local self-export interfaces):**
+**323 of 340** non-FFI programs compile, validate and run, all exiting zero.
+`ModuleExportSelf` recovers against the audited 322/340 baseline, with no lost
+agreement or changed residual failure observations. Self references share the
+implicit local declaration interface; explicit constructor sets merge before
+completeness is checked. Nineteen official-purs observations agree and
+required-runtime workspace validation passes 2439 tests. The remaining 17 are
+8 P5 typecheck, 3 P5 kind check, 2 P3 resolve, 2 P0 lex, the unchanged
+`TCOMutRec` assertion trap and BigFunction without a compiler verdict after
+allocation failure under 8 GiB. All 365 roots, 25 unchanged FFI exclusions and
+74 support sources are accounted for. The four-worker run exits zero in
+1823.225 seconds under unchanged limits. The
+[#185 acceptance](../implementation/frontend/module-self-exports.md) audits
+439 corpus sources, 1218 compiler inputs, a separate validation fixture and
+479 unchanged library payload files. Frontend boards retain L1 904/908,
+L2 failing 76/76, L3 50/50, L4 65/65, L5 101/101 and roles 12/12; passing
+resolution is 407/413. Lock `b817f3d` / `fnv1a64-v1:acd7fdd2f2a78577` is
+unchanged. Import provenance and class/type export coexistence remain open
+under #186; neither the export topic nor the runtime gate is complete.
+
+**Previous progress (remeasured 2026-10-27, recursive record comparisons and checked
+row residuals):** **322 of 340** non-FFI programs compile, validate and run,
+all exiting zero. `DerivingFunctor` and `DerivingTraversable` recover with no
+lost agreement against the audited 320/340 baseline. Eq and Ord recursively
+compare normalized closed-record leaves in canonical label order, retaining
+ordinary obligations for open rows. Core stores exact checked row residuals
+without searching unrelated type nodes and releases residuals with the other
+temporary quantifier state. The remaining 18 are 8 P5 typecheck, 3 P5 kind check,
+3 P3 resolve, 2 P0 lex, the unchanged `TCOMutRec` assertion trap and BigFunction
+without a compiler verdict after allocation failure under 8 GiB. All 365 roots,
+25 unchanged FFI exclusions and 74 support sources are accounted for. The
+four-worker run exits zero in 1734.256 seconds under unchanged limits.
+The [#183 acceptance](../implementation/frontend/record-comparison-deriving.md)
+and [#184 Core evidence](../implementation/frontend/core-row-instantiation.md)
+audit 439 corpus sources, 1214 compiler inputs and 479 unchanged library payload
+files. Required-runtime workspace validation passes with 2433 tests. Frontend
+boards retain L1 904/908, L2 76/76, passing resolution 405/413, L3 50/50,
+L4 65/65, L5 101/101 and roles 12/12. Lock `b817f3d` /
+`fnv1a64-v1:acd7fdd2f2a78577` is unchanged. Broader deriving and backend coverage
+remain open.
+
+**Previous progress (remeasured 2026-10-26, checked instance interfaces and Generic
+newtypes):** **320 of 340** non-FFI programs compile, validate and run, all
+exiting zero. `CyclicInstances` and `GenericsRep` recover, with no lost
+agreement against the audited 318/340 namespace baseline. The producer now
+publishes closed instance heads and contexts before dictionary erasure;
+importers retain solved representations, lexical scopes and checked kinds.
+Generic accepts fully applied local data and newtype declarations through the
+shared structural head check. The remaining 20 are 10 P5 typecheck, 3 P5 kind
+check, 3 P3 resolve, 2 P0 lex, the unchanged `TCOMutRec` assertion trap and
+BigFunction without a compiler verdict after allocation failure under 8 GiB.
+All 365 roots, 25 unchanged FFI exclusions and 74 support sources are accounted
+for. The four-worker run exits zero in 2525.649 seconds under unchanged limits.
+The [#182 acceptance record](../implementation/frontend/checked-instance-interfaces.md)
+audits 439 corpus sources, 1211 archived compiler inputs and 479 unchanged
+library payload files. Required-runtime workspace validation passes with 2428
+tests; L1 904/908, L2 76/76, passing resolution 405/413, L3 50/50, L4 65/65,
+L5 101/101 and roles 12/12 stay unchanged. The lock remains `b817f3d` /
+`fnv1a64-v1:acd7fdd2f2a78577`. Broader deriving and backend coverage remain open;
+an independent Eq/Ord record candidate is not part of this measurement.
+
+**Previous progress (remeasured 2026-10-25, declaration namespaces):** **318 of 340**
+non-FFI programs compile, validate and run, all exiting zero. `TypedWhere`
+recovers with no lost agreement. `GenericsRep` passes P3 and reaches the
+separate P5 Generic-newtype rejection; it is not a runtime recovery. The
+remaining 22 are 12 P5 typecheck, 3 P5 kind check, 3 P3 resolve, 2 P0 lex,
+`TCOMutRec`'s unchanged assertion trap and BigFunction's incomplete allocation
+failure under the unchanged 8 GiB compiler bound. The complete 365-root run
+exits 0 in 2248.623 seconds with four workers, 25 unchanged FFI exclusions and
+74 support sources. [#181 acceptance](../implementation/frontend/declaration-namespaces.md)
+audits all 439 corpus sources, 1208 compiler input files and 479 unchanged
+library payload files. Required-runtime workspace validation passes (2,415
+tests); L2 passing resolution is 405/413, while L1 904/908, L2 76/76,
+L3 50/50, L4 65/65, L5 101/101 and roles 12/12 stay unchanged. The source
+namespace slice has zero remaining first-blocking P3 cases; #101 and the full
+runtime gate remain open. Lock `b817f3d` /
+`fnv1a64-v1:acd7fdd2f2a78577` is unchanged.
+
+**Previous progress (remeasured 2026-10-25, saturated primitive elaboration):** **317 of
+340** non-FFI programs compile, validate and run, all exiting zero. `2288.purs`
+is recovered with no lost agreement; its array slicing loop no longer allocates
+five immediately applied primitive closures per iteration. Primitive linking
+elaborates saturated checked identities directly to the existing typed
+operation, preserving operand order and source provenance; bare and partial
+calls retain their callable expansion. No library payload or execution limit
+changes. The remaining 23 are 11 P5 typecheck, 3 P5 kind check, 5 P3 resolve,
+2 P0 lex, the unchanged `TCOMutRec` assertion trap, and BigFunction's incomplete
+allocation failure under the unchanged 8 GiB compiler bound. No runtime
+timeout remains. #101's first-execution `Corpus cases` recount is one:
+`TCOMutRec`; the issue and runtime gate stay open.
+
+The complete 365-root result combines 94 retained complete executions and a
+successful 271-root continuation after an independent temporary build exhausted
+`/tmp`. Unretained and incomplete cases were repeated. Both cohorts use the
+same frozen executable, 1,206 compiler input hashes, corpus, locked package,
+Wasmtime version, four workers and resource limits. No combined elapsed time is
+claimed. The [primitive acceptance](../implementation/backend/scalars-and-primitives.md#saturated-primitive-elaboration-2026-10-25)
+audits all 439 corpus sources and 479 unchanged package payload files. Required
+runtime workspace validation passes (2,412 tests); frontend agreement remains
+L1 904/908, L2 76/76, L3 50/50, L4 65/65, L5 101/101 and roles 12/12.
+The lock remains `b817f3d` / `fnv1a64-v1:acd7fdd2f2a78577`.
+
+**Previous progress (remeasured 2026-10-25, catchable initialization errors):** **316 of 340**
 non-FFI programs compile, validate and run, all exiting zero. The complete
 365-root measurement has no gained or lost agreement relative to the earlier
 recursive-value board: `Stream` remains accepted, with unchanged 25 FFI
@@ -1384,11 +1867,11 @@ for matrix status.
 | --- | --- | --- | --- |
 | L0 | Layout goldens | 15/15 official parse outcomes agree (12 accepted, 3 rejected), enforced by regression tests. | 15/15 agreement, with all layout cases covered by regression tests. |
 | L1 | Non-excluded parse behavior | 904/908 agreement using the annotations oracle; `passing` 410/413, `failing` 412/413, `warning` 67/67, `layout` 15/15, with the four remaining cases recorded as DEC-16 intentional differences | 100% agreement apart from the DEC-16 intentional differences. |
-| L2 | Module, import, export, and name resolution | **76/76** failing cases; `IncorrectAnonymousArgument` 4/4 and `UnknownName` 22/22. Passing resolution is **403/413**: 6 P3 resolve and 4 P0 lex blockers, with no harness, missing-library, or unusable-sibling blockers. Reconfirmed 2026-10-23 in the [Phase 4 review](../implementation/frontend/phase-4-acceptance.md). | The mapped resolution cases and all required passing-module cases agree. |
-| L3 | Kinds and higher-kinded types | **50/50** failing cases. `KindsDoNotUnify` 24/24, `PartiallyAppliedSynonym` 12/12, `CycleInTypeSynonym` 4/4, `CycleInKindDeclaration` 2/2, `InfiniteKind` 2/2, `UndefinedTypeVariable` 4/4, and both quantification codes 1/1. Reconfirmed 2026-10-23. | 100% agreement for the mapped kind cases. |
-| L4 | Core type checking | **65/65** failing cases. `TypesDoNotUnify` 41/41, `PropertyIsMissing` 2/2, `AdditionalProperty` 1/1, `IntOutOfRange` 1/1, `InfiniteType` 2/2, `HoleInferredType` 10/10, `ExpectedType` 2/2, `EscapedSkolem` 2/2, `CannotApplyExpressionOfTypeOnType` 2/2, `AmbiguousTypeVariables` 1/1, and `IncorrectConstructorArity` 3/3. Reconfirmed 2026-10-23. | 100% agreement for the mapped type cases. |
-| L5 | Classes and instances | **101/101** failing cases. `NoInstanceFound` 53/53, `OverlappingInstances` 8/8, `OrphanInstance` 7/7, `CannotDeriveInvalidConstructorArg` 7/7, `InvalidInstanceHead` 7/7, `InvalidNewtypeInstance` 6/6, `ClassInstanceArityMismatch` 4/4, `MissingClassMember` 2/2, `CycleInTypeClassDeclaration` 2/2, and `PossiblyInfiniteInstance`, `PossiblyInfiniteCoercibleInstance`, `CannotDeriveNewtypeForData`, `DuplicateTypeClass`, and `DuplicateInstance` each 1/1. Reconfirmed 2026-10-23; L4/L5 total 166 measured cases. | 100% agreement for the mapped class cases. |
-| L6/M7 | Runtime and standard library | **316/340** non-FFI programs compile, validate and run; all exit 0. Remeasured 2026-10-25 after catchable initialization errors: no gained or lost agreement; `Stream` remains accepted. All 365 roots, 25 unchanged FFI exclusions and 74 support sources are accounted for. The remaining 24 are 11 P5 typecheck, 3 P5 kind check, 5 P3 resolve, 2 P0 lex, the unchanged `TCOMutRec` assertion trap and `2288` guest timeout, and BigFunction without a compiler verdict under the compiler-only 8 GiB bound. The four-worker run takes 2211.729 seconds. Lock `b817f3d` / `fnv1a64-v1:acd7fdd2f2a78577` is unchanged. See [recursive-value acceptance](../implementation/backend/recursive-local-values.md). | Every in-scope program compiles, validates, and runs. |
+| L2 | Module, import, export, and name resolution | **78/78** failing cases, including newly tracked `CannotUseBindWithDo` 2/2; `IncorrectAnonymousArgument` 4/4 and `UnknownName` 22/22. Passing resolution is **409/413**: four P0 lex blockers, with no harness, missing-library, or unusable-sibling blockers. Frozen release remeasurement 2026-11-05; see [kind normal forms](../implementation/frontend/kind-normal-forms.md). | The mapped resolution cases and all required passing-module cases agree. |
+| L3 | Kinds and higher-kinded types | **50/50** failing cases. `KindsDoNotUnify` 24/24, `PartiallyAppliedSynonym` 12/12, `CycleInTypeSynonym` 4/4, `CycleInKindDeclaration` 2/2, `InfiniteKind` 2/2, `UndefinedTypeVariable` 4/4, and both quantification codes 1/1. Reconfirmed 2026-11-05. | 100% agreement for the mapped kind cases. |
+| L4 | Core type checking | **65/65** failing cases. `TypesDoNotUnify` 41/41, `PropertyIsMissing` 2/2, `AdditionalProperty` 1/1, `IntOutOfRange` 1/1, `InfiniteType` 2/2, `HoleInferredType` 10/10, `ExpectedType` 2/2, `EscapedSkolem` 2/2, `CannotApplyExpressionOfTypeOnType` 2/2, `AmbiguousTypeVariables` 1/1, and `IncorrectConstructorArity` 3/3. Reconfirmed 2026-11-05. | 100% agreement for the mapped type cases. |
+| L5 | Classes and instances | **101/101** failing cases. `NoInstanceFound` 53/53, `OverlappingInstances` 8/8, `OrphanInstance` 7/7, `CannotDeriveInvalidConstructorArg` 7/7, `InvalidInstanceHead` 7/7, `InvalidNewtypeInstance` 6/6, `ClassInstanceArityMismatch` 4/4, `MissingClassMember` 2/2, `CycleInTypeClassDeclaration` 2/2, and `PossiblyInfiniteInstance`, `PossiblyInfiniteCoercibleInstance`, `CannotDeriveNewtypeForData`, `DuplicateTypeClass`, and `DuplicateInstance` each 1/1. Reconfirmed 2026-11-05; L4/L5 total 166 measured cases. | 100% agreement for the mapped class cases. |
+| L6/M7 | Runtime and standard library | **334/340** non-FFI programs compile, validate and run; all exit 0. The 2026-11-07 seventeenth full frozen run retains 334/340 after the program-wide kind declaration ordering repair, with no lost agreement or changed residual observations. All 365 roots, 25 unchanged FFI exclusions and 74 support sources are accounted for. Remaining six: two P5 typecheck, one P5 kinds, two P0 lex and the unchanged TCOMutRec assertion trap. Four workers complete in 2096.838 seconds under unchanged limits, corpus and locked library; BigFunction executes in 42.847 seconds with its original 8 GiB / 90-second compiler bound. No incomplete compiler verdict remains. See [kind normal forms](../implementation/frontend/kind-normal-forms.md). | Every in-scope program compiles, validates, and runs. |
 | M8-W | Warnings | 67 non-FFI warning files are in scope; no warning-code scoreboard exists | Warning-code agreement reaches 100% for the tracked warning corpus. |
 | M8-O | Optimization | 10 optimize files are in scope; they are not vendored and their goldens are JavaScript output | Expected optimize/CoreFn output agrees for all tracked optimize files. |
 
@@ -1462,27 +1945,27 @@ resolved, type checked, and represented in Typed Core as required.
 | ID | Feature | Current support | Status | Next landing |
 | --- | --- | --- | --- | --- |
 | FE-01 | Lexing, Unicode tokens, comments, literals, and layout | Lexer and layout agree with the L1 annotations scoreboard at 904/908, including 15/15 layout cases. The four differences are the DEC-16 intentional differences: a supplementary scalar is accepted as one `Char` (`failing/2434.purs`), and an unpaired surrogate escape is rejected in `StringEscapes.purs` and the two `StringEdgeCases` files. A paired surrogate escape decodes as one scalar, and no surrogate becomes U+FFFD. Parse agreement does not verify string values. | Partial | Cover the remaining literal forms the corpus exercises. |
-| FE-02 | Module headers, imports, exports, qualified names, aliases, and hiding | Module graph, stable module IDs, value/type/constructor/class imports and exports, fixity aliases, virtual `Prim.*` type/class interfaces, instance dictionary identities, per-branch instance exports, and unary minus through ordinary `negate` resolution work in a subset; the 2026-10-07 annotations run agrees on **72/72** mapped failing cases. `passing` resolution is **403/413**; 6 cases stop at P3 and 4 at P0, with no harness blockers. Shared qualifiers combine disjoint members and preserve canonical declaration identity; ambiguous qualified lookup or pseudo-module re-export reports `ScopeConflict`. A re-exported operator alias carries its target's identity and does not require the target's name unless the target is declared in the re-exporting module. Class-only imports do not import methods into the value namespace; selective imports still receive visible instances through the module dependency graph. P3 checks explicit signatures and declaration dependencies; P5 checks inferred public schemes by stable type identity. `Prim.undefined` has a compiler-owned identity, type, and interface export, but Core lowering still rejects it because no runtime representation is defined. The [primitives topic](frontend/type-system/prim.md) owns the `Prim.*` inventory, the evidence-class dispatch order, relation outcomes, and diagnostic behavior; #120 adds the missing relation and report paths. Broader pattern-binding support remains incomplete. | Partial | Complete pattern-binding support; add the `Prim.undefined` runtime representation and continue official-suite coverage for primitive solving. |
+| FE-02 | Module headers, imports, exports, qualified names, aliases, and hiding | Module graph, stable module IDs, value/type/constructor/class imports and exports, fixity aliases, virtual `Prim.*` type/class interfaces, instance dictionary identities, per-branch instance exports, and unary minus through ordinary `negate` resolution work in a subset; the 2026-10-29 release annotations run agrees on **76/76** mapped failing cases. `passing` resolution is **409/413**; four cases stop at P0 lex, with no harness blockers. Shared qualifiers combine disjoint members and preserve canonical declaration identity; ambiguous qualified lookup or pseudo-module re-export reports `ScopeConflict`. A re-exported operator alias carries its target's identity and does not require the target's name unless the target is declared in the re-exporting module. Class-only imports do not import methods into the value namespace; selective imports still receive visible instances through the module dependency graph. P3 checks explicit signatures and declaration dependencies; P5 checks inferred public schemes by stable type identity. `Prim.undefined` has a compiler-owned identity, type, and interface export, but Core lowering still rejects it because no runtime representation is defined. The [primitives topic](frontend/type-system/prim.md) owns the `Prim.*` inventory, the evidence-class dispatch order, relation outcomes, and diagnostic behavior; #120 adds the missing relation and report paths. Self-module exports share the implicit local declaration interface and combine explicit constructor filters before completeness checks. The [#186 implementation](../implementation/frontend/import-provenance.md) preserves source import forms, all introduction records, canonical declaration owners and separate class/type/operator namespaces in one shared scope relation. Selected aliases retain their fixity payloads; P3 publishes per-use shadowing warnings and independent declaration conflicts through ordinary diagnostic owners. Explicit local export filters and module-reexport assembly remain distinct. The diagnostic-corrected compiler retains full runtime agreement at 325/340, with both original P3 blockers recovered and no regression. Broader pattern-binding support remains incomplete. | Partial | Complete pattern-binding support; add the `Prim.undefined` runtime representation and continue official-suite coverage for primitive solving. |
 | FE-03 | Value declarations, signatures, recursive groups, pattern bindings, and `where` | Named declarations, signatures, recursive local groups, and top-level SCC inference work; selected local pattern declarations, including `LetPattern`, lower through the pattern pipeline. The full declaration and `where` forms are not end-to-end. | Partial | Complete remaining pattern declarations and local `where` blocks. |
-| FE-04 | Declaration forms: `data`, `newtype`, `type`, `class`, `instance`, `derive`, `foreign`, roles, fixities, and kind signatures | Data/newtype roles are inferred and checked, foreign role signatures enter the checked kind environment, and source role errors retain spans. Instance declarations resolve into dictionary-scoped members; signatures associate with consecutive equations, reject orphan/repeated declaration groups, and check against the class method specialized by the instance head. Deriving and several declaration forms remain incomplete. | Partial | Complete the remaining declaration-form semantics; deriving is tracked under FE-22. |
-| FE-05 | Expressions: application, operators, lambdas, `if`, `let`, `case`, records, arrays, literals, sections, `do`, and `ado` | Application, value and type operators with resolved fixities, the `Data.Function` application operators `$` and `#` with their official associativity and precedence, unary minus through the ordinary in-scope `negate` value, lambdas, `if`, `let`, `case`, scalar arrays, empty array literals whose element type is determined, records, and selected literals work; `do`/`ado` lower to bind, discard, and `let`. The ascription `e :: T` is checked against its written type and remains explicit through Typed Core. Sections lower through P4 and have runtime coverage. Remaining literal and expression forms are open. | Partial | Complete the remaining literal and expression forms. |
-| FE-06 | Patterns: variables, wildcards, constructors, records, literals, tuples, arrays, guards, and binders | Variables, wildcards, multi-field constructors (`passing/1185.purs`), nested named record patterns (`passing/2049.purs`), literals, arrays, typed binders, operator patterns, tuple products, and local pattern declarations reach Typed Core and the shared pattern matrix. The 34 fixed pattern blockers lower through P2; value-sensitive source-shaped executions select the expected fields for both 1185 (85) and 2049 (84), and the matrix suite covers scalar, array, string, char, Number, record, and guard first-match behavior. Guard coverage provenance and guarded Boolean alternative warnings have source and matrix evidence under PM-14; the full L4/L6 feature gates remain open, and no `passing` file stops in surface lowering. | Partial | Complete broader official type/runtime coverage. |
-| FE-07 | Operators, sections, fixity declarations, and type/value operators | P2 retains unresolved value, constructor-pattern, and type operator chains and both section forms; P3 binds value/type aliases and attaches fixities; P4 reassociates the chains and expands sections. A section hole is an immediate operand of a parenthesized operator; a leftover expression `_` reports `IncorrectAnonymousArgument` (4/4; remeasured 2026-10-22, L2 76/76). Official operator-alias failures agree and focused runtime cases cover custom associativity, precedence, constructor patterns, and both sections. Builtin `Prim.Function` and `Prim.Int` type-operator aliases retain identity through module re-exports; `Prim.Int` overapplication reaches the kind arity check. Full type checking still depends on cross-module higher-kinded schemes. | Partial | Complete surrounding type/runtime coverage. |
+| FE-04 | Declaration forms: `data`, `newtype`, `type`, `class`, `instance`, `derive`, `foreign`, roles, fixities, and kind signatures | Data/newtype roles are inferred and checked, foreign role signatures enter the checked kind environment, and source role errors retain spans. Instance declarations resolve into dictionary-scoped members; signatures associate with consecutive equations, reject orphan/repeated declaration groups, and check against the class method specialized by the instance head. Empty ordinary instances with a direct canonical `Prim.TypeError.Fail` context retain their complete checked dictionary type through a nonreturning body; native comparisons, retained target lowering and required execution are verified in [#187 acceptance](../implementation/frontend/unreachable-instance-dictionaries.md), including unchanged official `4483.purs`. Other member, context and superclass checks remain authoritative. Deriving and several declaration forms remain incomplete. | Partial | Complete the remaining declaration-form semantics; deriving is tracked under FE-22. |
+| FE-05 | Expressions: application, operators, lambdas, `if`, `let`, `case`, records, arrays, literals, sections, `do`, and `ado` | Application, value and type operators with resolved fixities, the `Data.Function` application operators `$` and `#` with their official associativity and precedence, unary minus through the ordinary in-scope `negate` value, lambdas, `if`, `let`, `case`, scalar arrays, empty array literals whose element type is determined, records, and selected literals work; `do` retains scoped bind/discard steps and `ado` retains independent arguments through AST; P3 resolves only the required ordinary operators, and P4 constructs their applications. The ascription `e :: T` is checked against its written type and remains explicit through Typed Core. Sections lower through P4 and have runtime coverage. Named and applied backtick functions retain their full expression through CST/AST/HIR and normalize through shared P4 application/fixity operations; [#189 acceptance](../implementation/frontend/applied-backtick-functions.md) includes sections and unchanged official execution in the full 328/340 board. Guarded rows use shared token-delayed helpers with lexical captures and original expected-result connections; [#101 guarded-case acceptance](../implementation/frontend/guard-helper-capture.md) recovers unchanged `BigFunction` in the full 329/340 board. Exact source integers survive checked sign elaboration before i32 conversion; [IR-01..IR-07 acceptance](../implementation/frontend/integer-literal-range.md) includes 32 native reference probes, 15 value-sensitive source executions and unchanged official `NegativeIntInRange` recovery in the full 330/340 board. [QN-01..QN-08 acceptance](../implementation/frontend/qualified-sequencing.md) adds qualifier/projection syntax, lexical and generated-name hygiene, native value and indexed-class comparisons, and both unchanged official qualified-sequencing recoveries in the complete 332/340 board. Broader literal and expression coverage remains open. | Partial | Complete the remaining literal and expression forms. |
+| FE-06 | Patterns: variables, wildcards, constructors, records, literals, tuples, arrays, guards, and binders | Variables, wildcards, multi-field constructors (`passing/1185.purs`), nested named record patterns (`passing/2049.purs`), literals, arrays, typed binders, operator patterns, tuple products, and local pattern declarations reach Typed Core and the shared pattern matrix. Repeated record patterns retain every binding and refutable test while sharing each physical field projection; native coverage comparisons and mandatory executions are recorded in [#188 acceptance](../implementation/frontend/row-multiplicity.md). The 34 fixed pattern blockers lower through P2; value-sensitive source-shaped executions select the expected fields for both 1185 (85) and 2049 (84), and the matrix suite covers scalar, array, string, char, Number, record, and guard first-match behavior. Guard coverage provenance and guarded Boolean alternative warnings have source and matrix evidence under PM-14; the full L4/L6 feature gates remain open, and no `passing` file stops in surface lowering. | Partial | Complete broader official type/runtime coverage. |
+| FE-07 | Operators, sections, fixity declarations, and type/value operators | P2 retains unresolved value, constructor-pattern, and type operator chains and both section forms; P3 binds value/type aliases and attaches fixities; P4 reassociates the chains and expands sections. [#189 acceptance](../implementation/frontend/applied-backtick-functions.md) unifies symbolic/backtick value heads for chains and sections, preserves compound functions and scope, and recovers `ExtendedInfixOperators` in the complete 328/340 runtime board. Twenty-seven native comparisons and 21 mandatory target executions cover ordering, mixed fixities, imports, annotations and sections. A section hole is an immediate operand of a parenthesized operator; a leftover expression `_` reports `IncorrectAnonymousArgument` (4/4; remeasured 2026-10-22, L2 76/76). Official operator-alias failures agree and focused runtime cases cover custom associativity, precedence, constructor patterns, and both sections. Builtin `Prim.Function` and `Prim.Int` type-operator aliases retain identity through module re-exports; `Prim.Int` overapplication reaches the kind arity check. Full type checking still depends on cross-module higher-kinded schemes. | Partial | Complete surrounding type/runtime coverage. |
 | FE-08 | Primitive types and monomorphic inference | `Int`, `Number` (IEEE-754 binary64), `Boolean`, `Char` (a Unicode scalar as `i32`; source literals accept supplementary scalars and reject surrogate code points under [DEC-16](../decision/DEC-16-scalar-strings-and-utf8-storage.md)), `String` (frontend Rust text; the accepted contract is [DEC-16](../decision/DEC-16-scalar-strings-and-utf8-storage.md)), `Unit`, function types, unification, occurs check, and source-spanned primitive errors work in the compiler slice. The one `Unit` value is a compiler primitive (`unit` and `()` in expression position) lowered to Core as its own expression and to the canonical integer `0` only where the representation is decided; a `()` pattern is still open. Source and Wasmtime pattern cases execute astral `Char` equality. | Partial | The mapped L4 diagnostics agree. Remaining acceptance includes the `()` pattern boundary and source-to-runtime primitive behavior; these are separate from failing-code agreement. |
 | FE-09 | Rank-1 polymorphism, generalization, instantiation, signatures, `forall`, and scoped variables | Local and top-level generalization, instantiation, rigid signature variables, and outermost `forall` work through THIR/Core. A declaration without a signature retains residual constraints and abstracts them as dictionary parameters; constraints that cannot be generalized, including residual constraints in recursive groups, are reported. Written expression annotations are checked once within their binder scope; ordinary uses adapt a retained complete value through shared scheme freshening, instantiation and subsumption. Failed speculation restores both solver and lexical scope. Monomorphic and rank-N uses preserve ordinary dictionaries. | Partial | `3125.purs` and `922.purs` now execute after the shared inferred-lambda and monomorphic-pattern consumption repair (2026-10-23). The written-annotation scope repair recovers `2941.purs`, `CheckTypeClass.purs` and `ScopedTypeVariables.purs` in the full 315/340 runtime board; all three also match purs/Node output and exits. `2803.purs` executes after the qualified-local-alias repair. Higher-rank corpus reconciliation remains under FE-18. |
 | FE-10 | Type constructors, type application, type synonyms, and saturation | Constructor/application types, built-in and user constructors, and synonym substitution work in a restricted set. | Partial | Mapped synonym-cycle and saturation diagnostics agree under L3. Accepted generic and recursive constructor/synonym programs still require source-to-runtime acceptance evidence; diagnostic agreement alone does not establish that boundary. |
 | FE-11 | Kinds, kind signatures, higher-kinded types, kind annotations, and kind variables | Dedicated kind inference/checking covers several declarations, annotations, records/rows, and official kind errors. Kind checking runs once per program and produces the checked kind and role environment every module's type check consumes, with each diagnostic attributed to the module that declares the offending type and a missing scheme reported instead of inferred; one primitive table is the only reading of a primitive's kind, and the `Coercible` solver consumes that shared denotation and kind solver. A declaration's scheme quantifies only the kind unknowns its own definition leaves undetermined. Implicit kind unknowns are recorded before the explicit binders, and a later binder whose sort mentions an unknown that is not yet in scope reports `QuantificationCheckFailureInKind` (1/1). A kind unknown left inside a constructor field or synonym body reports `QuantificationCheckFailureInType` (1/1). Declarations in one binding group share inferred parameter kinds, so `failing/MonoKindDataBindingGroup.purs` still reports `KindsDoNotUnify` (24/24). Both quantification codes are in the 2026-10-22 L3 measurement, 50/50. A later remeasure the same day, after a kind variable the declaration's own kind quantifies is not reported, stayed 50/50. `type Natural f g = forall a. f a -> g a` is accepted. An instance head is checked against its class's kind scheme whether the class is local or imported. | Partial | A type-position kind annotation `(t :: k)` is checked. `failing/QuantificationCheckFailure3.purs` reports `VisibleQuantificationCheckFailureInType` and does not report `QuantificationCheckFailureInType`. `foreign import` keeps that file off the L3 board. Remeasured 2026-10-22, L3 stayed 50/50, L4 stayed 59/59, and L5 stayed 101/101. |
 | FE-12 | Algebraic data types, constructors, newtypes, and constructor typing | Data/newtype declarations, constructor schemes, constructor application, and basic case typing work. A constructor pattern whose argument count differs from the constructor type reports `IncorrectConstructorArity` (3/3; remeasured 2026-10-22, L4 65/65). | Partial | Add full recursive/parameterized checking, exhaustiveness, and all pattern forms. |
-| FE-13 | Records, row types, row polymorphism, and variants | Closed concrete records, field access/update, partial source record patterns, exact generated product patterns, and row unification work. Open rows and bare erased record values now use one immutable labelled store; known fields and record patterns select by label, and updates retain the unknown tail. The library owns the official `Record.Unsafe` wrappers and searches through checked source-typed record primitives. Runtime acceptance is recorded in [the open-record checklist](../implementation/backend/open-records.md), whose 2026-10-18 integrated review resolved the broader generic/recursive/imported interactions and malformed-IR rejection items and re-measured the L6/M7 board. The row normalizer returns collected fields and tail or an `InvalidShape` diagnostic; it does not treat an unrecognized shape as a closed row. The `Prim.Row` and `Prim.RowList` relations use that normalizer and the shared kind solver. #87 tracks row syntax under FE-17; #120 covers the primitive row constraints under FE-14. Rigid-tail row unification still has known bugs. Labels are scalar sequences under [DEC-16](../decision/DEC-16-scalar-strings-and-utf8-storage.md); the current compiler still uses Rust strings and does not preserve lone surrogates. A label that exists only in an unknown tail is not accessed or updated. Pattern-driven `..rest` binding and variants remain unsupported. | Partial | Fix rigid-tail row unification; complete row syntax and official coverage, then finish the open-record acceptance checklist and implement variants under an explicit layout decision. |
-| FE-14 | Constraints, type classes, superclasses, class members, and instances | Source constraint elaboration, contextual and multi-parameter instances, superclass evidence, imported generic dictionaries, ordered source instance chains, and rank-1 polymorphic method signatures execute. Superclass edges use `TypeTemplate` substitution, including constructed arguments such as `C (Array a)`; `a_superclass_edge_over_a_constructed_argument_runs_when_wasmtime_is_available` executes the `Gamma (Array a)` edge through an `Epsilon Int` use. Instance member signatures are associated with consecutive equations, resolve instance-head variables, and are checked against specialized class method types; source and Wasmtime tests cover specialized and more-general signatures plus mismatches. A constrained instance-member annotation specializes to the monomorphic method type: invisible binders are instantiated, the body subsumes that type, and the exposed constraint is solved. An unsolved constraint is `NoInstanceFound`, and a result mismatch is `TypesDoNotUnify`. Duplicate member groups, orphan member signatures, duplicate named instances, and ordinary-value/name collisions use official diagnostics. Explicit export lists filter instance branches by class/head/context visibility while preserving identity and chain positions; imports do not require the class in their selective list to receive visible instances. Class-only imports keep methods out of the ordinary value namespace. Constrained-forall expression ascriptions are checked in a complete rollback probe, then elaborated at their expected use type; ordinary class dictionaries survive both monomorphic and rank-N uses, with actual Wasmtime execution evidence. #120 adds compiler-owned rules for the twelve `Prim.Row`, `Prim.RowList`, `Prim.Symbol`, and `Prim.Int` relations and a report path for `Prim.TypeError.Fail`, `Warn`, and `Partial`. Open-row `Lacks` and `Union` preserve partial evidence and re-enter solving on residual constraints; the outcome contract belongs to each rule, while the shared framework checks returned dictionary arguments and bounds speculative work. `Warn` propagates through explicit scoped dictionaries; otherwise it emits at the enclosing value or instance declaration and discharges, so inferred schemes do not retain a `Warn` context; `Fail` renders a valid `Doc` as a custom error, while malformed `Doc` falls back to `NoInstanceFound`. `Partial` now receives missing-case metadata from the shared coverage engine, so exhausted cases discharge the obligation and annotated non-exhaustive ones report the official wording with a witness. A nominal argument that is not equal, and closed rows whose labels do not align, report `TypesDoNotUnify`. The six files `CoercibleClosedRowsDoNotUnify`, `CoercibleConstrained2`, `CoercibleConstrained3`, `CoercibleNominal`, `CoercibleNominalTypeApp`, and `CoercibleNominalWrapped` agree (L4 59/59 on 2026-10-22). The [primitives topic](frontend/type-system/prim.md) owns these semantics and their measured coverage. A wildcard in an instance head is rejected as `InvalidInstanceHead`; a wildcard in an instance context stays legal because the constraint is still solvable. Scoped method-local constraints and quantified method parameters have evidence in the [rank-N acceptance record](../implementation/frontend/rank-n.md). The standard library now declares its first classes: `Data.Semigroup` defines `Semigroup`, its `append` method, and the `<>` alias, with `String`, `Unit`, and `Array a` instances resolved across the module graph and re-exported from `Prelude`. `Data.Monoid` adds `mempty` for those three types, `Data.Show` adds the `Show` class and `show` for `Boolean`, `Int`, `Number`, `Char`, `String`, `Unit`, and `Array a`, and `Data.Foldable` adds `foldr`, `foldl`, and `foldMap` for `Array`, `Maybe`, and `Either a`. `fold` is not part of that surface yet, because a polymorphic `foldMap` of the identity does not lower. | Partial | Deriving is tracked under FE-22. |
+| FE-13 | Records, row types, row polymorphism, and variants | The [#188 acceptance](../implementation/frontend/row-multiplicity.md) preserves repeated type-row occurrences through shared inference, THIR/Core matching and primitive relations; projection exposes the first field per label only at the storage boundary. Native comparisons distinguish inferred and expected-type updates, and six executions cover imported extraction, repeated patterns and source/result update layouts. Unchanged `DuplicateProperties.purs` executes in the full 327/340 board. Closed concrete records, field access/update, partial source record patterns, exact generated product patterns, and row unification work. Open rows and bare erased record values now use one immutable labelled store; known fields and record patterns select by label, and updates retain the unknown tail. The library owns the official `Record.Unsafe` wrappers and searches through checked source-typed record primitives. Runtime acceptance is recorded in [the open-record checklist](../implementation/backend/open-records.md), whose 2026-10-18 integrated review resolved the broader generic/recursive/imported interactions and malformed-IR rejection items and re-measured the L6/M7 board. The row normalizer returns collected fields and tail or an `InvalidShape` diagnostic; it does not treat an unrecognized shape as a closed row. The `Prim.Row` and `Prim.RowList` relations use that normalizer and the shared kind solver. #87 tracks row syntax under FE-17; #120 covers the primitive row constraints under FE-14. Rigid-tail row unification still has known bugs. Labels are scalar sequences under [DEC-16](../decision/DEC-16-scalar-strings-and-utf8-storage.md); the current compiler still uses Rust strings and does not preserve lone surrogates. A label that exists only in an unknown tail is not accessed or updated. Pattern-driven `..rest` binding and variants remain unsupported. | Partial | Fix rigid-tail row unification; complete row syntax and official coverage, then finish the open-record acceptance checklist and implement variants under an explicit layout decision. |
+| FE-14 | Constraints, type classes, superclasses, class members, and instances | Source constraint elaboration, contextual and multi-parameter instances, superclass evidence, imported generic dictionaries, ordered source instance chains, and rank-1 polymorphic method signatures execute. Superclass edges use `TypeTemplate` substitution, including constructed arguments such as `C (Array a)`; `a_superclass_edge_over_a_constructed_argument_runs_when_wasmtime_is_available` executes the `Gamma (Array a)` edge through an `Epsilon Int` use. Instance member signatures are associated with consecutive equations, resolve instance-head variables, and are checked against specialized class method types; source and Wasmtime tests cover specialized and more-general signatures plus mismatches. A constrained instance-member annotation specializes to the monomorphic method type: invisible binders are instantiated, the body subsumes that type, and the exposed constraint is solved. An unsolved constraint is `NoInstanceFound`, and a result mismatch is `TypesDoNotUnify`. Duplicate member groups, orphan member signatures, duplicate named instances, and ordinary-value/name collisions use official diagnostics. Explicit export lists filter instance branches by class/head/context visibility while preserving identity and chain positions; imports do not require the class in their selective list to receive visible instances. Class-only imports keep methods out of the ordinary value namespace. Constrained-forall expression ascriptions are checked in a complete rollback probe, then elaborated at their expected use type; ordinary class dictionaries survive both monomorphic and rank-N uses, with actual Wasmtime execution evidence. #120 adds compiler-owned rules for the twelve `Prim.Row`, `Prim.RowList`, `Prim.Symbol`, and `Prim.Int` relations and a report path for `Prim.TypeError.Fail`, `Warn`, and `Partial`. Open-row `Lacks` and `Union` preserve partial evidence and re-enter solving on residual constraints; the outcome contract belongs to each rule, while the shared framework checks returned dictionary arguments and bounds speculative work. `Warn` propagates through explicit scoped dictionaries; otherwise it emits at the enclosing value or instance declaration and discharges, so inferred schemes do not retain a `Warn` context; `Fail` renders a valid `Doc` as a custom error, while malformed `Doc` falls back to `NoInstanceFound`. `Partial` now receives missing-case metadata from the shared coverage engine, so exhausted cases discharge the obligation and annotated non-exhaustive ones report the official wording with a witness. A nominal argument that is not equal, and closed rows whose labels do not align, report `TypesDoNotUnify`. The six files `CoercibleClosedRowsDoNotUnify`, `CoercibleConstrained2`, `CoercibleConstrained3`, `CoercibleNominal`, `CoercibleNominalTypeApp`, and `CoercibleNominalWrapped` agree (L4 59/59 on 2026-10-22). The [primitives topic](frontend/type-system/prim.md) owns these semantics and their measured coverage. A wildcard in an instance head is rejected as `InvalidInstanceHead`; a wildcard in an instance context stays legal because the constraint is still solvable. Scoped method-local constraints and quantified method parameters have evidence in the [rank-N acceptance record](../implementation/frontend/rank-n.md). The standard library now declares its first classes: `Data.Semigroup` defines `Semigroup`, its `append` method, and the `<>` alias, with `String`, `Unit`, and `Array a` instances resolved across the module graph and re-exported from `Prelude`. `Data.Monoid` adds `mempty` for those three types, `Data.Show` adds the `Show` class and `show` for `Boolean`, `Int`, `Number`, `Char`, `String`, `Unit`, and `Array a`, and `Data.Foldable` adds `foldr`, `foldl`, and `foldMap` for `Array`, `Maybe`, and `Either a`. `fold` is not part of that surface yet, because a polymorphic `foldMap` of the identity does not lower. Successful producers now publish closed checked instance heads and contexts before erasure; strict and lenient importers preserve solved Generic/Newtype wildcards, kinds and shared scopes. Generic data/newtype and imported dictionary compositions have [#182 acceptance](../implementation/frontend/checked-instance-interfaces.md), including both recovered official runtime roots. | Partial | Deriving is tracked under FE-22. |
 | FE-15 | Functional dependencies | Source fundep improvement uses transitive determining closure and selected branches; independent class arguments still prove apartness. Ambiguity and consistency diagnostics are covered. A type wildcard in a fundep-determined position stays a unification variable. `passing/WildcardInInstance.purs` type-checks with the prelude (2026-10-22). A solved wildcard warns `WildcardInferredType` with the solved type; the local fundep shape warns with `Int`. | Partial | The failing fundep rows agree: `RowInInstanceNotDetermined0/1/2` are part of `InvalidInstanceHead` 7/7, and `AmbiguousTypeVariables` is 1/1. A solved fundep wildcard warns `WildcardInferredType`. |
 | FE-16 | Roles and `Coercible` | Role inference/checking (including imported aliases), compiler-owned `Coercible` solving, checked kind compatibility, higher-kinded given rewriting, canonical open-row alignment, constructor-visibility checks, explicit Typed Core evidence boundaries, and backend-planned conversions work for the covered subset. Source and Wasmtime tests cover phantom/nominal/representational roles, parameterized newtype scalar/function/array payloads, and cross-module dictionaries. Scoped method-local constraints on class methods are covered under FE-18. The `Coercible` solver reads primitive kinds through the shared kind checker and kind-checks a constraint when it picks the constraint up. A representational `forall (a :: Type) (b :: Symbol). D a -> D b` and the ascription `(coerce :: D Int -> D "hi")` report `KindsDoNotUnify` at typecheck; a phantom `D Int -> D "hi"` is accepted. The 2026-10-22 remeasure stayed L3 50/50, L4 59/59, and L5 101/101. Non-FFI role annotations agree 12/12 on 2026-10-22 (`RoleMismatch` 5/5, `RoleDeclarationArityMismatch` 1/1, `UnsupportedRoleDeclaration` 2/2, `OrphanRoleDeclaration` 3/3, `DuplicateRoleDeclaration` 1/1) and stay outside the L3 denominator. A nominal argument that is not equal, and closed rows whose labels do not align, report `TypesDoNotUnify`. The six files `CoercibleClosedRowsDoNotUnify`, `CoercibleConstrained2`, `CoercibleConstrained3`, `CoercibleNominal`, `CoercibleNominalTypeApp`, and `CoercibleNominalWrapped` agree (L4 59/59 on 2026-10-22). A flexible unknown, a representational mismatch, and two different constructors stay `NoInstanceFound`. A newtype that unwraps and decomposes back into the same wanted reports `PossiblyInfiniteCoercibleInstance` (1/1). A direct self-wrap stays on ordinary decomposition. L5 in that run is 101/101. | Partial | Closure-capture runtime support remains. See [roles and coercions acceptance](../implementation/frontend/roles-and-coercions.md). |
 | FE-17 | Visible type application, typed binders, type wildcards, holes, and advanced annotations | Typed binders preserve and check scoped annotations, and each source type wildcard receives fresh kind/type variables through the shared type spine. Type-level `String` and `Int` literals are ordinary spine nodes: a signature may contain them, they unify by value, and they survive into THIR where the verifier compares them. A wildcard in a value signature is solved by unification and is accepted in every shape `purs` accepts; a wildcard in an instance head is rejected as `InvalidInstanceHead`, while one in an instance context stays legal. The `1664.purs` wildcard binder lowers through P2. A solved type wildcard warns `WildcardInferredType` with the type it was solved to. `HoleInferredType` remains an error. Higher-kinded and `Symbol` visible arguments are kind-checked against the quantifier. The `Type`, `Constraint`, and `Symbol` heads are accepted as ordinary type constructors with their declared primitive kinds. Official's CST has no kind-application node; its kind checker synthesizes `KindApp` while instantiating a polymorphic kind, and this compiler performs that instantiation in the kind solver, so its source type spine needs no `KindApplication` node. The source forms that do name a kind or type explicitly are separate nodes. #87 lands both of the forms that blocked P2: a negative type-level integer prefix is the negative literal on the shared spine, and a visible type application `e @T` is elaborated by the checker, which substitutes the written argument for the operand's outermost quantifier after checking it against that quantifier's kind, and is erased at runtime. No P2 surface-lowering case remains. Binder visibility is one fact on the shared quantifier. A plain `forall a.` binder is invisible and is instantiated before a visible application can select it; `forall @a.` stays visible. `@T` kind-checks the argument against the next visible binder and substitutes it, and quantifiers that application does not select stay quantified. `e @_` makes that binder invisible without substituting, so `f @_ @Int` selects the following one. Class parameters are the visible prefix of a method type. `failing/VisibleTypeApplications1.purs` and `failing/VisibleTypeApplications2.purs` report `CannotApplyExpressionOfTypeOnType`; `failing/ClassHeadNoVTA3.purs` reports `NoInstanceFound`. `passing/VTAsClassHeads.purs` type-checks. The type checker kind-checks a visible argument against its quantifier. A `Symbol`, a higher-kinded argument, and a leading quantified kind match when the kinds agree, and a mismatch is `KindsDoNotUnify`. A visible binder the result type does not mention stays quantified. Each use of a polykinded constructor instantiates its kind variable. `passing/4500.purs` and `passing/4535.purs` now compile, validate and execute with the locked package, printing `Done` with exit 0. The Phase 4 review added checked `Data.Reflectable` dictionaries, source record-field instantiation and a common wanted-solving fixed point. `VisibleTypeApplications.purs` and `VTAsClassHeads.purs` also type-check. See the [acceptance review](../implementation/frontend/phase-4-acceptance.md). A typed hole `?name` is one inference variable. An expression hole has kind `Type`; a hole in a type has a fresh kind, the same as a wildcard. After the module is solved, `HoleInferredType` reports the type that variable was solved to, and the hole is not lowered to THIR. The failing corpus cases agree (`HoleInferredType` 10/10). The later coercion measurement the same day is L4 59/59. The nine files that previously stopped in surface lowering (`TypedHole`, `TypedHole2`, `TypedHole3`, `TypedHole4`, and the five `4408*` forms) now reach the type checker. `CannotApplyExpressionOfTypeOnType` and `CannotSkipTypeApplication` are the mapped codes. The primitive row relations themselves all have rules, and the row-side gap that remains is the rigid-tail unification defect under FE-13. | Partial | A visible type argument is kind-checked against its quantifier in the type checker. A solved type wildcard warns `WildcardInferredType`. The fundep wildcard stays under FE-15. |
 | FE-18 | Higher-rank types, subsumption, impredicativity, and higher-rank `forall` | Bidirectional checking preserves nested quantifiers, checks directional function/record subsumption, and rejects escaping skolems and specialized universal arguments. Source and GC execution cases cover rank-2 through rank-4, fields, returned and captured values, recursive annotations, higher-kinded parameters, and nested constraints. See the [rank-N acceptance record](../implementation/frontend/rank-n.md) for verification evidence and the official differential battery. | Partial | Reconcile the complete official higher-rank/skolem corpus, including its library dependencies and separate higher-rank kind requirements; track visible type application and diagnostic agreement. |
 | FE-19 | Foreign declarations and target-aware external names | Source-declared WIT bindings are resolved for the supported backend path. `foreign import data` is a nominal opaque type with no constructors; a nullary one maps to a WIT resource. THIR and Core keep it as `Constructor(User(id))` plus `opaque_ids`, distinct from `Int` (`lowers_an_opaque_foreign_type_to_core_without_collapsing_it_to_int`). JavaScript FFI is not a frontend target. CC/MIR handle layout is not done. | Partial | Finish target-aware foreign value rules beyond the supported WIT subset. Resource lifetime and handle layout stay in the backend. |
-| FE-20 | Warnings, holes, source spans, and official diagnostic codes | Source spans exist and resolution, kind, type, and class `errorCode`s are measured: L1 904/908, L2 76/76 (`IncorrectAnonymousArgument` 4/4, remeasured 2026-10-22), L3 50/50 (`QuantificationCheckFailureInKind` 1/1, `QuantificationCheckFailureInType` 1/1), L4 65/65, and L5 101/101 (all remeasured 2026-10-22). `PossiblyInfiniteCoercibleInstance` is 1/1 and `CannotDeriveNewtypeForData` is 1/1. L4 per-code agreement is `TypesDoNotUnify` 41/41, `IntOutOfRange` 1/1, `InfiniteType` 2/2, `HoleInferredType` 10/10, `ExpectedType` 2/2, `EscapedSkolem` 2/2, `CannotApplyExpressionOfTypeOnType` 2/2, `AmbiguousTypeVariables` 1/1, `IncorrectConstructorArity` 3/3, `PropertyIsMissing` 2/2, and `AdditionalProperty` 1/1. `MultipleErrors.purs` repeats its annotation, so code-occurrence counts exceed case agreement while case agreement remains 65/65. Pattern-binder diagnostics match the annotated duplicate-name cases; warning coverage and complete diagnostic agreement remain open. Typed-hole diagnostics agree as `HoleInferredType` 10/10 and are recorded under FE-17. | Partial | Track warning-code agreement separately from acceptance errors. |
+| FE-20 | Warnings, holes, source spans, and official diagnostic codes | Source spans exist and resolution, kind, type, and class `errorCode`s are measured: L1 904/908, L2 78/78 (`CannotUseBindWithDo` 2/2 and `IncorrectAnonymousArgument` 4/4), L3 50/50 (`QuantificationCheckFailureInKind` 1/1, `QuantificationCheckFailureInType` 1/1), L4 65/65, and L5 101/101 (all reconfirmed by the frozen release run on 2026-11-02). `PossiblyInfiniteCoercibleInstance` is 1/1 and `CannotDeriveNewtypeForData` is 1/1. L4 per-code agreement is `TypesDoNotUnify` 41/41, `IntOutOfRange` 1/1, `InfiniteType` 2/2, `HoleInferredType` 10/10, `ExpectedType` 2/2, `EscapedSkolem` 2/2, `CannotApplyExpressionOfTypeOnType` 2/2, `AmbiguousTypeVariables` 1/1, `IncorrectConstructorArity` 3/3, `PropertyIsMissing` 2/2, and `AdditionalProperty` 1/1. `MultipleErrors.purs` repeats its annotation, so code-occurrence counts exceed case agreement while case agreement remains 65/65. Pattern-binder diagnostics match the annotated duplicate-name cases; warning coverage and complete diagnostic agreement remain open. Typed-hole diagnostics agree as `HoleInferredType` 10/10 and are recorded under FE-17. | Partial | Track warning-code agreement separately from acceptance errors. |
 | FE-21 | Typed Core normalization and CoreFn/optimization compatibility | Typed Core lowering and verification work for the supported subset; official optimize output is not yet a target. | Partial | Add Core optimization passes and an explicit optimize compatibility track. |
-| FE-22 | Deriving and newtype-based derivation | Every structural family generates ordinary checked instance members through one identity registry and syntax builder. All mapping families, folds, and traversals consume shared usage/variance analysis, including record fields, given higher-kinded dictionaries, and scoped forall parameters. Source tests cover every deriving diagnostic; differential batteries cover 18 original rules, 17 remaining-family/context/scoped cases, and six diagnostic cases. 25 Wasmtime cases cover all structural classes, Generic tag/field round trips, function Contravariant, polymorphic newtype adapters, applied-variable Eq1/Ord1 dispatch, both fold directions, sequencing, and multi-field traversal. L5 is 101/101 (remeasured 2026-10-22), with deriving-specific `InvalidNewtypeInstance` 6/6, `CannotDeriveInvalidConstructorArg` 7/7, and `CannotDeriveNewtypeForData` 1/1; the derived instance heads of `3510` and `InvalidDerivedInstance2` now agree through the shared determined-head rule. | Partial | Reconcile the remaining deriving differential evidence under the official shared declaration checks. See the [deriving design](frontend/type-system/deriving.md) and [acceptance record](../implementation/frontend/deriving.md). |
+| FE-22 | Deriving and newtype-based derivation | Every structural family generates ordinary checked instance members through one identity registry and syntax builder. All mapping families, folds, and traversals consume shared usage/variance analysis, including record fields, given higher-kinded dictionaries, and scoped forall parameters. Source tests cover every deriving diagnostic; differential batteries cover 18 original rules, 17 remaining-family/context/scoped cases, and six diagnostic cases. 25 Wasmtime cases cover all structural classes, Generic tag/field round trips, function Contravariant, polymorphic newtype adapters, applied-variable Eq1/Ord1 dispatch, both fold directions, sequencing, and multi-field traversal. L5 is 101/101 (remeasured 2026-10-22), with deriving-specific `InvalidNewtypeInstance` 6/6, `CannotDeriveInvalidConstructorArg` 7/7, and `CannotDeriveNewtypeForData` 1/1; the derived instance heads of `3510` and `InvalidDerivedInstance2` now agree through the shared determined-head rule. The 2026-10-27 [record-comparison slice](../implementation/frontend/record-comparison-deriving.md) adds nested/empty records, explicit Record applications, closed row-tail aliases, imported aliases and canonical Ord order for data/newtypes. Twelve purs differential observations agree; the complete 322/340 runtime board recovers both official record-deriving consumers with no loss. | Partial | Reconcile the remaining deriving differential evidence under the official shared declaration checks. See the [deriving design](frontend/type-system/deriving.md) and [acceptance record](../implementation/frontend/deriving.md). |
 
 The frontend landing order is:
 
@@ -1501,18 +1984,18 @@ Wasm is the target encoding, and WIT/WASI are the platform integration layers.
 
 | ID | Feature | Current support | Status | Next landing |
 | --- | --- | --- | --- | --- |
-| BE-01 | ANF and explicit evaluation order | Direct-style CC/ANF lowering is implemented and tested for the bootstrap expression set. | Partial | Extend the lowering to every frontend expression form and pass the L6/M7 gate. |
+| BE-01 | ANF and explicit evaluation order | Direct-style CC/ANF lowering is implemented and tested for the implemented expression set. [#101 guarded-case acceptance](../implementation/frontend/guard-helper-capture.md) preserves evaluation order and shared guarded rows through normal applications/closures, recovering `BigFunction` in the complete 329/340 board. [Qualified sequencing](../implementation/frontend/qualified-sequencing.md) adds ordinary resolved-call coverage, indexed class execution and both official recoveries in the complete 332/340 board. | Partial | Extend the lowering to every frontend expression form and pass the L6/M7 gate. |
 | BE-02 | Closure conversion, captures, direct calls, and closure calls | Top-level functions, local lambdas, scalar and concrete aggregate captures, generic calls, annotated rank-N parameters and fields, captured polymorphic values, returned closure boundaries, and explicit adapters between concrete and erased higher-order closures work. Recursive local values use typed eager memo cells, preserving identity and capture access modes; `Stream` now executes and the full runtime board remains 316/340 after catchable initialization errors. The common tail pass preserves work after initializer calls. Initialization demand raises a catchable source error with preserved read context, without retrying failed initializers. See [recursive-value evidence](../implementation/backend/recursive-local-values.md). | Partial | Reconcile remaining partial applications and the complete official runtime gate; initialization-demand recovery and inlined provenance are verified in RV-08. |
-| BE-03 | MIR/CFG, block parameters, terminators, and verification | Typed basic blocks, explicit instructions/terminators, runtime layouts, and MIR verification work; a verified tag `Switch` is supported for nullary ADT dispatch. | Partial | Extend control flow beyond enum-tag switches and current merge diamonds, then grow the instruction set for remaining language/runtime constructs and pass the L6/M7 gate. |
-| BE-04 | Primitive runtime representation and calling conventions | `Int`, `Number` as Wasm `f64`, `Boolean`, `Char` as an integer-valued scalar, `String`, `Unit`, direct calls, and the current closure ABI work in compiler/runtime tests. The currently exposed integer, number, boolean, and character primitive subset lowers from Typed Core through CC. | Partial | Add official-suite evidence, remaining primitive/literal semantics, richer values, and stable ABI coverage before changing the status. |
+| BE-03 | MIR/CFG, block parameters, terminators, and verification | Typed basic blocks, explicit instructions/terminators, runtime layouts, and MIR verification work; a verified tag `Switch` is supported for nullary ADT dispatch. The shared dominator solver uses the normative reverse-postorder fixed point for normal, region and unwind-edge graphs. Independent path-removal checks and [#101 guarded-case acceptance](../implementation/frontend/guard-helper-capture.md) cover this change without removing verification. | Partial | Extend control flow beyond enum-tag switches and current merge diamonds, then grow the instruction set for remaining language/runtime constructs and pass the L6/M7 gate. |
+| BE-04 | Primitive runtime representation and calling conventions | `Int`, `Number` as Wasm `f64`, `Boolean`, `Char` as an integer-valued scalar, `String`, `Unit`, direct calls, and the current closure ABI work in compiler/runtime tests. The currently exposed integer, number, boolean, and character primitive subset lowers from Typed Core through CC. [IR-01..IR-07](../implementation/frontend/integer-literal-range.md) adds exact source-integer elaboration, checked i32 conversion, actual signed-minimum/wrapping value comparisons and unchanged official `NegativeIntInRange` recovery in the complete 330/340 board. Runtime layouts and primitive-binding ABI obligations are unchanged. Broader primitive/literal coverage remains open. | Partial | Add official-suite evidence, remaining primitive/literal semantics, richer values, and stable ABI coverage before changing the status. |
 | BE-05 | Nullary ADT tags and case lowering | Nullary constructors use integer tags; enum-style case dispatch lowers through verified MIR `Switch` to Wasm `br_table` and is validated and executed under WASI. | Partial | Extend case lowering beyond nullary enums, integrate with the complete pattern model, and pass the L6/M7 gate. |
 | BE-06 | Field-bearing ADTs and constructor-pattern lowering | Non-parameterized constructors use Wasm GC structs; nested constructor patterns lower in a restricted form. CC coverage analysis handles constructor and record matrices, including nested fields and recursive ADTs, reports non-exhaustive witnesses, and exposes source-spanned redundancy warnings. | Partial | Complete shared decision lowering and recursive, polymorphic, and mixed-field layouts. |
 | BE-07 | Newtype erasure | Single-field newtypes have no wrapper allocation. Construction, matching, and checked coercions adapt declared storage templates through the existing value-conversion protocol; scalar, function, and array payloads execute. | Partial | Complete derived instances and the remaining relevant L6/M7 cases. |
 | BE-08 | Parameterized ADT representation and erasure | Parameter-dependent scalar fields use typed GC boxes; dependent array and closed-record payloads reconstruct across generic/concrete boundaries. [GA-01..GA-20](../implementation/backend/generic-aggregate-erasure.md) have focused verifier and runtime evidence. | Partial | Extend parameterized ADT coverage beyond the accepted generic aggregate slice and pass the relevant official-suite gate. |
-| BE-09 | Records and row values | Closed concrete and canonical generic records support field conversion, access, patterns, and pure updates in the accepted backend slice. | Partial | Add open rows and variants, expand source-path coverage, and pass the relevant official-suite gate. |
+| BE-09 | Records and row values | Closed concrete and canonical generic records support field conversion, access, patterns and pure updates. Open rows use the accepted labelled-storage owner. [#188 acceptance](../implementation/frontend/row-multiplicity.md) retains complete logical occurrences, discharges shadowed fields through one Core projection view, preserves repeated pattern tests and constructs type-changing updates with distinct source/result layouts. Required source execution and the complete 327/340 board verify this slice. | Partial | Expand variants and remaining source-path coverage, and pass the relevant official-suite gate. |
 | BE-10 | Arrays and aggregate values | Concrete and canonical generic arrays support recursive element conversion, literals, length, indexing, pure updates, and `arrayAppend` (concatenation) through Wasm GC arrays; required aggregate cases have runtime evidence. A monomorphic empty array literal type-checks and executes (`runs_an_empty_integer_array_literal`). `arrayAppend` allocates with the general `ArrayNewSized` primitive and copies each operand element-wise, because the MIR `ArrayNewDefault` verifier enforces array-conversion invariants. | Partial | Expand source-path coverage and the official-suite gate. |
 | BE-11 | Strings, linear memory, data segments, and allocation | Target ([DEC-10](../decision/DEC-10-canonical-abi-buffer-lifetime.md)): strings are GC values, linear memory is transient canonical scratch, `cabi_realloc` is a reclaiming allocator, and exports get `post-return`. The accepted string target is [DEC-16](../decision/DEC-16-scalar-strings-and-utf8-storage.md): GC UTF-8 bytes, strict validation, and no transcoding. GC literals are now `(array (mut i8))` canonical UTF-8 emitted via passive segments and `array.new_data`, and the boundary validates text strictly instead of transcoding it, so the deviation is closed. `cabi_realloc` is now a reclaiming aligned allocator with free-list reuse and coalescing; call-local and import-result buffers are freed at the boundary, the heap-state region and allocator provenance are verified, and `post-return` synthesis is implemented and fixture-verified: a buffer result frees its data buffer and return area, and an `own<T>` result drops its handle. No source export names a non-scalar result, so the production lists stay empty. Resource handles lower as table indexes: `resource.drop` for an owned value the function consumes, borrow release when the creating call returns, and verifier rejection of a second drop or a use after the borrow scope. [LM-01..LM-05](../implementation/backend/linear-memory-and-canonical-abi.md) and [ALC-01..ALC-07](../implementation/backend/canonical-buffer-allocation.md) are updated. | Partial | Wire a non-scalar component export, and broaden returned aggregate handling. |
-| BE-12 | Core optimization and MIR optimization | P7 Typed Core performs local simplification, bounded lambda and named-global inlining, field projection from statically known records (including dictionary-shaped records), bounded same-module specialization, and inert dead-binding elimination. P10 MIR performs small direct inlining, unreachable-block pruning, constant propagation, terminator simplification, value forwarding, dead pure-instruction elimination, and reachable-import projection; both verify transformed IR. [OPT-01..OPT-14](../implementation/backend/optimization.md) are Verified. | Partial | Connect both optimization stages to M8-O, add broader semantics-preservation evidence, and extend cross-module specialization only with explicit linkage rules. |
+| BE-12 | Core optimization and MIR optimization | P7 Typed Core performs local simplification, bounded lambda and named-global inlining, field projection from statically known records (including dictionary-shaped records), bounded same-module specialization, and inert dead-binding elimination. P10 MIR performs small direct inlining, unreachable-block pruning, constant propagation, terminator simplification, value forwarding, dead pure-instruction elimination, and reachable-import projection; both verify transformed IR. P10 shares scalar facts only for one immutable function rewrite batch and recomputes after CFG changes; function-local ID isolation and unchanged branch/trap semantics are tested. [OPT-01..OPT-14](../implementation/backend/optimization.md) are Verified. | Partial | Connect both optimization stages to M8-O, add broader semantics-preservation evidence, and extend cross-module specialization only with explicit linkage rules. |
 | BE-13 | Structured Wasm encoding and binary emission | Thin structured control-flow encoding delegates leaf instructions to `wasm-encoder`. One region emitter structures every reducible CFG (diamonds, loops, multiple exits, sparse `Switch`), irreducible input uses the dispatcher, and tail calls encode `return_call`/`return_call_ref` under an enabled profile. [ENC-01..ENC-11](../implementation/backend/wasm-encoding.md) are Verified. | Partial | Cover the remaining MIR instruction forms and pass the L6/M7 gate. |
 | BE-14 | Wasm validation and WAT output | Generated core modules are validated with `wasmparser` from the target's own feature flags and printed with `wasmprinter`; the backend execution harness validates before running. [ENC-07](../implementation/backend/wasm-encoding.md) is Verified. | Partial | Pass the L6/M7 gate. |
 | BE-15 | Wasm GC, reference types, typed function references, and `call_ref` | GC/reference operations and `call_ref` are emitted for the current closure and aggregate slice; the profile gate rejects disabled targets, and MIR subtyping verification enforces finality, mutability, width/depth, variance, and nullability. | Partial | Add per-operation validation and execution coverage for the complete selected subset. |
@@ -1521,13 +2004,13 @@ Wasm is the target encoding, and WIT/WASI are the platform integration layers.
 | BE-18 | Generic source-declared WIT imports | Compatible `Int`/`Boolean`/`Number` scalars, handles, and `list<u8>`/`string` imports lower through the canonical ABI with signature validation. A WIT `string` is a source `String` and a WIT `list<u8>` is `Array Int`, so the two no longer share a source type ([DEC-16](../decision/DEC-16-scalar-strings-and-utf8-storage.md)). Closed, directly flattened WIT records can contain nested `list<u8>` fields. | Partial | Add other aggregate WIT values, richer results, and user-library loading. |
 | BE-19 | WIT aggregate values and resources | Resource handles lower under [DEC-14](../decision/DEC-14-resource-handle-ownership.md): the compiler drops no handle on its own and exposes `resource.drop` to source, so the standard library owns the lifetime discipline; byte lists and closed WIT records with nested byte-list fields are classified and lowered in WIT field order. Indirect parameter tuples are allocated through `cabi_realloc`. Non-byte `list<T>` of scalars, `bool`, `char`, strings, nullary enums, flags, resource handles, and directly flattened records of scalar or string fields is copied between a source GC array and the canonical buffer, with a driver execution test for `list<string>` and synthesized Wasm fixtures for `list<record>`, `list<flags>`, and `list<handle>` ([ABI-08](../implementation/backend/linear-memory-and-canonical-abi.md) In progress). `option`, `result`, and non-unit `variant` are classified and validated against `Data.Maybe.Maybe`, `Data.Either.Either`, and a source data type, CC derives their variant representation and a concrete payload tree, and MIR branches on each tag and rebuilds the source value recursively for a scalar payload of any width (`s8`..`u64`, `f32`/`f64`), a byte or non-byte list, `flags`, a closed record, and a nested `option`/`result`/`variant`, recursing through record fields and a `list<record>`/`list<flags>` element, with synthesized Wasm fixtures ([DEC-13](../decision/DEC-13-wit-to-source-type-mapping.md)); a large aggregate return area is allocated through `cabi_realloc`, a handle in a result is an ordinary value the standard library drops explicitly, and an indirect parameter record carries a mapped aggregate. Ten [synthesized execution tests](../implementation/backend/linear-memory-and-canonical-abi.md#synthesized-aggregate-execution-2026-10-24) run 17 self-contained component calls for option/result/variant, record and list parameters and results, observing tags and payloads with the production allocator; broader nested and source-path coverage remains. The aggregate ABI is generated from one normalized canonical type ([compositional canonical ABI lowering](backend/wasm/canonical-abi-compositional.md)); the descriptor types and per-shape plans are removed. `list<option<T>>`/`list<result>`/`list<variant>` elements, nested `list<list<T>>`, multi-word flags as list elements and in aggregates, non-byte `list<T, N>`, and `list<own<T>>` results are classified and lowered, and a unit-success `result<_, E>` maps to `Either E Unit` (the error on `Left`) and sizes its return area from the error payload. | Partial | Add general aggregate layouts beyond the list-and-handle subset. |
 | BE-20 | Component Model packaging and capability-based imports | `wit-component` lifts the core module to a WASI 0.2 component and prunes unused imports. | Partial | Add component import/export regression cases beyond the CLI path and pass the L6/M7 gate. |
-| BE-21 | WASI CLI entry, exit, stdout, and stderr | `wasi:cli/run`, exit codes, stdout and stderr work in the component path. An Int entry returns its exit code. The ordinary package runner executes Effect main once, discards its result and drains registered asynchronous events. Official synchronous Effect.Exception has [EX-01..EX-18](../implementation/backend/effect-exception.md) evidence; uncaught source errors exit 1 with empty output. Console timers and the official Aff API now execute through ordinary library algorithms over checked storage and WASI 0.2 pollables ([AF-01..AF-09](../implementation/backend/effect-aff.md)). The complete 2026-10-25 integration board remains 315/340 with unchanged agreeing/failing/excluded sets; broader runtime acceptance stays open. | Partial | Pass the L6/M7 gate. |
+| BE-21 | WASI CLI entry, exit, stdout, and stderr | `wasi:cli/run`, exit codes, stdout and stderr work in the component path. An Int entry returns its exit code. The ordinary package runner executes Effect main once, discards its result and drains registered asynchronous events. Official synchronous Effect.Exception has [EX-01..EX-18](../implementation/backend/effect-exception.md) evidence; uncaught source errors exit 1 with empty output. Console timers and the official Aff API now execute through ordinary library algorithms over checked storage and WASI 0.2 pollables ([AF-01..AF-09](../implementation/backend/effect-aff.md)). The complete frozen 2026-11-02 board is 332/340, recovering `QualifiedDo` and `QualifiedAdo` against 330/340 with no loss, changed residual failure observations or changed exclusions ([qualified sequencing](../implementation/frontend/qualified-sequencing.md)); broader runtime acceptance stays open. | Partial | Pass the L6/M7 gate. |
 | BE-22 | WASI clocks and randomness | Monotonic time and random bytes are wired through WASI and tested. | Partial | Expose the remaining clock/random library surface and pass the L6/M7 gate. |
 | BE-23 | WASI arguments, environment, and filesystem | Source wrappers for arguments, environment, and filesystem execute ([WASI-07](../implementation/backend/wasi-platform.md) Verified). This feature row was not remeasured with the 2026-10-16 native-effect fingerprint, and the L6/M7 gate is still open. | Partial | Pass the L6/M7 gate. |
 | BE-24 | WASI sockets and HTTP | Not part of the current synchronous portable-program target. | Excluded | Revisit as a separate platform scope after the core target is stable. |
 | BE-25 | WASI 0.3 async streams and futures | The current compiler targets synchronous WASI 0.2. | Planned | Revisit only with an explicit platform decision and async language/library plan. |
 | BE-26 | Standard library and user module loading | User modules are discovered from the entry files' directories and linked transitively ([WASI-09](../implementation/backend/wasi-platform.md) Verified); the PureScript-facing standard library is loaded from `stdlib/lib` in trusted-prefix order ([WASI-10](../implementation/backend/wasi-platform.md) Verified). | Partial | Pass the L6/M7 module-loading scoreboard. |
-| BE-27 | Wasm/WASI execution and official passing-suite runtime coverage | The release runtime scoreboard compiles, validates and executes under required Wasmtime. The complete 2026-10-25 Aff integration run is **315/340**, all agreeing exits zero, with no gained or lost agreement. All 365 roots, 25 FFI exclusions and 74 support sources are accounted for. The four-worker run takes 2107.098 seconds under unchanged checking/runtime limits. [Aff acceptance](../implementation/backend/effect-aff.md) audits 439 corpus sources, 1197 archived build inputs and 479 package payload files. BigFunction remains without a compiler verdict after allocation failure under its existing 8 GiB bound. Runtime output is recorded, not compared with upstream goldens; Aff behavior has separate pinned-JS conformance evidence. | Partial | Resolve the remaining compile and runtime blockers, then remeasure the full board. |
+| BE-27 | Wasm/WASI execution and official passing-suite runtime coverage | The full frozen release board compiles, validates and executes under required Wasmtime: **332/340** on 2026-11-02, all agreeing exits zero, recovering `QualifiedDo` and `QualifiedAdo` against 330/340 with no loss or changed residual failure observations. All 365 roots, 25 unchanged FFI exclusions and 74 support sources are accounted for. Four workers exit zero in 1741.172 seconds under unchanged limits. [Qualified-sequencing acceptance](../implementation/frontend/qualified-sequencing.md) audits 1269 compiler inputs, 50 separate fixtures, 439 corpus sources, the archived runner and all 483 unchanged locked library payloads; the validated input snapshot has 1320 entries. `BigFunction` retains its original 8 GiB / 90-second compiler bound; no incomplete compiler verdict remains. Runtime output is recorded, not compared with upstream goldens. | Partial | Resolve the remaining compile and runtime blockers, then remeasure the full board. |
 | BE-28 | JavaScript/Node.js FFI compatibility | Not emitted or executed by this backend. | Excluded | No work planned under this decision. |
 
 ### Topic implementation acceptance

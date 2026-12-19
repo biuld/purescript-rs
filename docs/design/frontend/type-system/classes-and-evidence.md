@@ -129,6 +129,15 @@ storage.
 
 Check class parameter kinds, dependency indices, superclass cycles, method signatures, instance heads and contexts, and coherence conditions before solving uses. Build a searchable instance environment respecting module visibility and the official orphan and instance-chain rules. Compiler-owned primitive evidence has an evidence-defined place in the search order: proof and relation rules run before direct given lookup; report rules run after it so a warning or unsolved report constraint can propagate through the enclosing declaration. For ordinary class constraints, search givens first, then superclass paths and candidate instances. Matching a given compares all resolved wanted arguments with the given's arguments without choosing values for unknowns. Instantiated superclass arguments follow the same equality rule. Functional dependencies may improve unknowns separately, using the declared dependency relation. Apply functional dependencies to improve unknowns using only the selected branch in each chain; repeat until stable. Compare every class argument in an instance head. Functional dependencies contribute the transitive closure of already matched positions, while arguments outside that closure can still prove a candidate apart. Within each visible chain, continue only when a branch is provably apart. A matching branch commits before its context is solved. An unknown non-final branch blocks later alternatives in that chain; unknown singleton and final branches are ignored. Unknown branches do not create an overlap with one definite match from an unrelated chain. Failure to solve a selected context does not fall through. Unrelated ordinary candidates must remain coherent; overlapping or unresolved obligations receive source-oriented diagnostics. Memoize and bound search to prevent cycles.
 
+A qualified expected type introduces dictionary assumptions over existing type
+variables. It does not quantify those variables or make them rigid. For example,
+checking `Proxy Int` as a `C a => Proxy a` constructor field may determine the
+caller's unknown `a` as Int. An `a` introduced by an enclosing forall remains
+rigid because its binder owns that fact. Ordinary unification can determine a
+caller unknown from the expression; given lookup still compares resolved
+arguments without choosing unknowns. Both dictionary entry points use this
+contract, and leaving an evidence scope preserves skolems created by its body.
+
 Row arguments use semantic row equality through the shared row normalizer,
 including field permutation and solved tails. Given lookup remains read-only;
 it never selects a value for an unknown argument. Functional-dependency
@@ -143,6 +152,19 @@ known-class rules separately diagnose a supported rule's own arity contract
 with `InvalidDerivedInstance`. THIR compares instance context dictionaries
 with semantic type equality, including alpha-equivalent method quantifiers;
 Core lowering consumes that verified result rather than comparing arena IDs.
+
+An ordinary empty instance with a direct constraint on the canonical
+`Prim.TypeError.Fail` class has an unreachable dictionary body. It may omit all
+methods and superclass implementations; its full dictionary type, instance
+head, context kinds and ordinary context parameters are still checked and
+retained. P5 expresses the body as a typed nonreturning computation and wraps
+it in the usual dictionary lambdas, preserving instance-head quantification.
+This exemption does not apply to partial nonempty bodies, another class with
+the same spelling, indirect superclass paths to `Fail`, or other report-only
+primitives. Given evidence can propagate the constraint, but a closed use still
+reports the custom `NoInstanceFound` error. No empty successful-looking record,
+fabricated method value or general `Prim.undefined` runtime representation is
+introduced. See the [unreachable-instance evidence](../../../implementation/frontend/unreachable-instance-dictionaries.md).
 
 Elaboration turns a constrained binding into explicit evidence parameters and inserts evidence at overloaded uses. A method selection projects from its dictionary; a superclass selection follows a dictionary field. The frontend proves and records the selected path. Backend optimization may specialize dictionaries but cannot change which instance was selected. Which constraints become parameters is decided by generalization, not here: a declaration's scheme carries the constraints inference retained, and elaboration realizes exactly those as dictionary parameters, so a signature and an inferred scheme produce the same evidence shape.
 
@@ -165,7 +187,7 @@ declaration's `Retain` or `RequireSolved` policy to unresolved entries.
 solve(wanted, givens, instances):
     normalize wanted; improve unknowns using class fundeps and givens
     if wanted has primitive Proof or Relation evidence: apply its checked rule
-    if a given can supply wanted's evidence without changing rigid variables:
+    if every resolved wanted argument equals the corresponding given argument:
         return Given
     if wanted has primitive ReportingDictionary or ReportOnly evidence:
         apply its report behavior under the Retain/RequireSolved policy
@@ -247,6 +269,14 @@ For `class Convert a b | a -> b`, a wanted `Convert Int x` can improve `x` from 
 For `class Pretty a where pretty :: a -> String` and `class Pretty a => Show a`, a wanted `Show (Array Int)` instantiates the edge template over the subclass argument and then unifies the result with the wanted, so the superclass path is found without matching parameter names. For `f x = pretty x` with no signature, the wanted `Pretty ?a` is retained, `?a` is generalized at kind `Type`, and `f` becomes `forall a. Pretty a => a -> String`.
 
 ## Boundaries and interfaces
+
+Exported instances carry the producer's closed, checked head and context,
+including shared lexical binders and kinds, through the semantic interface
+owned by [type inference](type-inference.md#boundaries-and-interfaces).
+The resolver owns visibility; the driver supplies interfaces only from
+successful producers. The class environment opens that evidence without
+re-elaborating the source head. Instance matching and context search continue
+through their common per-use instantiation path.
 
 P5 consumes resolved class and instance declarations plus the checked kind-and-role environment. It emits THIR dictionary evidence or a `Coercible` proof boundary. [Core lowering](../semantics/core-lowering.md) makes dictionary evidence operational and preserves coercion source/target types; the backend receives only verified values and proof-authorized conversions. [Polymorphism and erasure](../../backend/fp/polymorphism-and-erasure.md) owns the concrete adaptation plan.
 

@@ -273,7 +273,7 @@ fn a_missing_nested_wanted_reference_is_an_explicit_evidence_error() {
 
     assert!(
         checker
-            .wanted_evidence(0, &mut interner, &HashSet::new())
+            .wanted_evidence(0, TextRange::new(0, 0), &mut interner, &HashSet::new())
             .is_none()
     );
     assert_eq!(checker.state.errors.len(), 1);

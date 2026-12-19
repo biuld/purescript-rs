@@ -28,7 +28,7 @@ impl Checker {
                 },
                 expected,
             ) => {
-                let mapping = self.instantiate_type_variables(variables, &HashMap::new());
+                let mapping = self.open_type_variables(variables);
                 self.subsume(substitute(&body, &mapping), expected, span);
             }
             (actual, expected) => {

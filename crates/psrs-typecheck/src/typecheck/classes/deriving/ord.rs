@@ -1,5 +1,6 @@
 use super::super::super::*;
-use super::{KnownClass, apply_expr, flatten_spine, global_expr, is_applied_variable, local_expr};
+use super::comparison::{field_comparisons, needs_higher_kinded_comparison};
+use super::{KnownClass, flatten_spine, global_expr, local_expr};
 use crate::typecheck::classes::deriving::syntax::{
     case_expr, lambda, symbol_pattern, variable_pattern,
 };
@@ -35,10 +36,9 @@ impl Checker {
                 };
                 self.env.type_declarations.get(type_id).map(|declaration| {
                     declaration.constructors.iter().any(|constructor| {
-                        constructor
-                            .fields
-                            .iter()
-                            .any(|field| is_applied_variable(&self.normalize_deriving_type(field)))
+                        constructor.fields.iter().any(|field| {
+                            needs_higher_kinded_comparison(&self.normalize_deriving_type(field))
+                        })
                     })
                 })
             })
@@ -96,35 +96,7 @@ impl Checker {
                 "Ord deriving requires one type argument",
             );
         };
-        let instance_type = self.resolve_type(instance_type.clone());
-        let (head, arguments) = flatten_spine(&instance_type);
-        let InferType::Constructor(TypeConstructor::User(type_id)) = head else {
-            return self.deriving_error(
-                TypeCheckErrorKind::ExpectedTypeConstructor,
-                span,
-                "Ord deriving requires a local data or newtype constructor",
-            );
-        };
-        let Some(declaration) = self.env.type_declarations.get(type_id).cloned() else {
-            return self.deriving_error(
-                TypeCheckErrorKind::CannotFindDerivingType,
-                span,
-                "cannot find the data declaration to derive Ord",
-            );
-        };
-        if type_id.module != self.env.module_id
-            || !matches!(
-                declaration.kind,
-                hir::TypeDeclarationKind::Data | hir::TypeDeclarationKind::Newtype
-            )
-            || declaration.parameters.len() != arguments.len()
-        {
-            return self.deriving_error(
-                TypeCheckErrorKind::ExpectedTypeConstructor,
-                span,
-                "Ord deriving requires a locally declared, fully applied data type",
-            );
-        }
+        let (declaration, _) = self.fully_applied_local_data(instance_type, "Ord", span)?;
         let Some(ordering) = self.env.deriving.ordering() else {
             return self.deriving_error(
                 TypeCheckErrorKind::CannotFindDerivingType,
@@ -225,19 +197,10 @@ fn derive_ord_field_tests(
         greater,
         span,
     } = context;
-    fields.iter().zip(left).zip(right).rev().fold(
-        global_expr(equal, span),
-        |rest, ((field, left), right)| {
-            let method = if is_applied_variable(field) {
-                field_method.unwrap_or(method)
-            } else {
-                method
-            };
-            let compared = apply_expr(
-                apply_expr(global_expr(method, span), local_expr(left.id, span), span),
-                local_expr(right.id, span),
-                span,
-            );
+    field_comparisons(fields, left, right, method, field_method, span)
+        .into_iter()
+        .rev()
+        .fold(global_expr(equal, span), |rest, compared| {
             case_expr(
                 compared,
                 vec![
@@ -247,8 +210,7 @@ fn derive_ord_field_tests(
                 ],
                 span,
             )
-        },
-    )
+        })
 }
 
 fn ordering_branch(symbol: SymbolId, value: hir::Expr, span: TextRange) -> hir::CaseBranch {

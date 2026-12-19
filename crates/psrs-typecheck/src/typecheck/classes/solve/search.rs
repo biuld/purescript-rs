@@ -315,7 +315,6 @@ impl Checker {
         mapping: &HashMap<u32, InferType>,
         constraint: &WantedConstraint,
     ) -> HashMap<u32, InferType> {
-        let mut mapping = mapping.clone();
         let mut variables = HashSet::new();
         for argument in &instance.head_arguments {
             collect_infer_variables(argument, &mut variables);
@@ -325,11 +324,22 @@ impl Checker {
                 collect_infer_variables(argument, &mut variables);
             }
         }
-        for variable in variables {
-            if let std::collections::hash_map::Entry::Vacant(entry) = mapping.entry(variable) {
-                entry.insert(self.fresh());
+        // Freshen the whole scope through the shared type/kind operation.
+        // Context-only binders and head binders can share a polymorphic kind.
+        let mut fresh = self.instantiate_type_variables(variables, &HashMap::new());
+        for (variable, actual) in mapping {
+            if let Some(variable_type) = fresh.get(variable) {
+                let expected_kind = self.kind_of_type(variable_type, constraint.span);
+                let actual_kind = self.kind_of_type(actual, constraint.span);
+                if let (Some(expected), Some(actual)) = (expected_kind, actual_kind) {
+                    self.unify_kind(expected, actual, constraint.span);
+                }
             }
+            // A matched type can be a scoped rigid variable. Preserve that
+            // identity directly rather than binding a fresh outer unknown to it.
+            fresh.insert(*variable, actual.clone());
         }
+        let mapping = fresh;
 
         for (head, wanted) in instance.head_arguments.iter().zip(&constraint.arguments) {
             self.unify(substitute(head, &mapping), wanted.clone(), constraint.span);
@@ -338,5 +348,123 @@ impl Checker {
             .into_iter()
             .map(|(variable, ty)| (variable, self.resolve_type(ty)))
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selected_instances_preserve_context_only_variable_kinds() {
+        let span = TextRange::new(0, 1);
+        let module = hir::Module {
+            id: hir::ModuleId(0),
+            name: "Main".into(),
+            externals: Vec::new(),
+            imports: Vec::new(),
+            exports: None,
+            declarations: Vec::new(),
+            types: Vec::new(),
+            instances: Vec::new(),
+            fixities: Vec::new(),
+            span,
+        };
+        let mut checker = Checker::new(
+            &module,
+            &HashMap::new(),
+            TypecheckContext {
+                known_types: &[],
+                known_values: &[],
+                imported_instances: &[],
+                module_names: &HashMap::new(),
+                checked_kinds: &CheckedKindEnv::default(),
+                checked_values: &HashMap::new(),
+                checked_instances: &HashMap::new(),
+                checked_definitions: &HashMap::new(),
+            },
+        );
+        let InferType::Variable(variable) = checker.fresh() else {
+            unreachable!()
+        };
+        let symbol_kind = Kind::Builtin(hir::BuiltinType::Symbol);
+        checker.record_variable_kind(variable, symbol_kind.clone());
+        let class = hir::TypeId::new(module.id, 0);
+        let instance = InstanceInfo {
+            symbol: SymbolId::new(module.id, 0),
+            class_id: class,
+            chain_id: 0,
+            chain_position: 0,
+            head_arguments: Vec::new(),
+            context: vec![ClassConstraint {
+                class_id: class,
+                arguments: vec![InferType::Variable(variable)],
+                span,
+            }],
+            instance_variables: HashMap::new(),
+            context_parameters: Vec::new(),
+        };
+        let wanted = checker.build_constraint(class, Vec::new(), span);
+        let first = checker.instantiate_selected_instance(&instance, &HashMap::new(), &wanted);
+        let second = checker.instantiate_selected_instance(&instance, &HashMap::new(), &wanted);
+        assert_ne!(first[&variable], second[&variable]);
+        for mapping in [first, second] {
+            let InferType::Variable(fresh) = mapping[&variable] else {
+                unreachable!()
+            };
+            let kind = checker.recorded_kind(fresh).unwrap();
+            assert_eq!(checker.state.kinds.resolve(kind), symbol_kind);
+        }
+
+        // A head binder and a context-only binder must share the same fresh
+        // kind scope, including when matching already supplied the head type.
+        let InferType::Variable(head) = checker.fresh() else {
+            unreachable!()
+        };
+        let shared_kind = checker.fresh_kind();
+        checker.record_variable_kind(head, shared_kind.clone());
+        checker.record_variable_kind(variable, shared_kind);
+        let mut instance = instance;
+        instance.head_arguments = vec![InferType::Variable(head)];
+        let int = InferType::Constructor(TypeConstructor::Int);
+        let wanted = checker.build_constraint(class, vec![int.clone()], span);
+        let mapping = checker.instantiate_selected_instance(
+            &instance,
+            &HashMap::from([(head, int)]),
+            &wanted,
+        );
+        let InferType::Variable(fresh) = mapping[&variable] else {
+            unreachable!()
+        };
+        let kind = checker.recorded_kind(fresh).unwrap();
+        assert_eq!(
+            checker.state.kinds.resolve(kind),
+            Kind::Builtin(hir::BuiltinType::Type)
+        );
+        assert!(
+            checker.state.errors.is_empty(),
+            "{:?}",
+            checker.state.errors
+        );
+
+        checker.state.level += 1;
+        let rigid = checker.fresh();
+        let InferType::Variable(rigid_id) = rigid else {
+            unreachable!()
+        };
+        checker.state.rigid.insert(rigid_id);
+        checker.state.level -= 1;
+        let wanted = checker.build_constraint(class, vec![rigid.clone()], span);
+        let mapping = checker.instantiate_selected_instance(
+            &instance,
+            &HashMap::from([(head, rigid.clone())]),
+            &wanted,
+        );
+        assert_eq!(mapping[&head], rigid);
+        assert!(
+            checker.state.errors.is_empty(),
+            "{:?}",
+            checker.state.errors
+        );
     }
 }

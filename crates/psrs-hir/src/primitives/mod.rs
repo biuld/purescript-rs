@@ -10,6 +10,17 @@ mod numbers;
 mod rows;
 mod type_error;
 
+/// Official primitive classes are also exported as constraint-producing type
+/// constructors. Both namespace entries refer to the same registry declaration;
+/// ordinary source class declarations do not acquire this primitive exposure.
+pub fn primitive_export_namespaces(declaration: &TypeDeclaration) -> &'static [crate::Namespace] {
+    if declaration.kind == TypeDeclarationKind::Class {
+        &[crate::Namespace::Type, crate::Namespace::Class]
+    } else {
+        &[crate::Namespace::Type]
+    }
+}
+
 #[cfg(test)]
 mod tests;
 

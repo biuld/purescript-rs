@@ -1,3 +1,4 @@
+use super::comparison::{field_comparisons, needs_higher_kinded_comparison};
 use super::*;
 use crate::typecheck::classes::deriving::syntax::{
     case_expr, constructor_pattern, if_expr, lambda, wildcard_pattern,
@@ -24,10 +25,9 @@ impl Checker {
                 };
                 self.env.type_declarations.get(type_id).map(|declaration| {
                     declaration.constructors.iter().any(|constructor| {
-                        constructor
-                            .fields
-                            .iter()
-                            .any(|field| is_applied_variable(&self.normalize_deriving_type(field)))
+                        constructor.fields.iter().any(|field| {
+                            needs_higher_kinded_comparison(&self.normalize_deriving_type(field))
+                        })
                     })
                 })
             })
@@ -84,35 +84,7 @@ impl Checker {
                 "equality deriving requires one type argument",
             );
         };
-        let instance_type = self.resolve_type(instance_type.clone());
-        let (head, arguments) = flatten_spine(&instance_type);
-        let InferType::Constructor(TypeConstructor::User(type_id)) = head else {
-            return self.deriving_error(
-                TypeCheckErrorKind::ExpectedTypeConstructor,
-                span,
-                "Eq deriving requires a local data or newtype constructor",
-            );
-        };
-        let Some(declaration) = self.env.type_declarations.get(type_id).cloned() else {
-            return self.deriving_error(
-                TypeCheckErrorKind::CannotFindDerivingType,
-                span,
-                "cannot find the data declaration to derive equality",
-            );
-        };
-        if type_id.module != self.env.module_id
-            || !matches!(
-                declaration.kind,
-                hir::TypeDeclarationKind::Data | hir::TypeDeclarationKind::Newtype
-            )
-            || declaration.parameters.len() != arguments.len()
-        {
-            return self.deriving_error(
-                TypeCheckErrorKind::ExpectedTypeConstructor,
-                span,
-                "Eq deriving requires a locally declared, fully applied data type",
-            );
-        }
+        let (declaration, _) = self.fully_applied_local_data(instance_type, "Eq", span)?;
 
         let left = self.fresh_deriving_binder("__derived_left", span);
         let right = self.fresh_deriving_binder("__derived_right", span);
@@ -194,27 +166,17 @@ fn derive_eq_field_tests(
     eq1_method: Option<SymbolId>,
     span: TextRange,
 ) -> hir::Expr {
-    fields
-        .iter()
-        .zip(left_fields)
-        .zip(right_fields)
-        .map(|((field, left), right)| {
-            let method = if is_applied_variable(field) {
-                eq1_method.unwrap_or(eq_method)
-            } else {
-                eq_method
-            };
-            let method = global_expr(method, span);
-            apply_expr(
-                apply_expr(method, local_expr(left.id, span), span),
-                local_expr(right.id, span),
-                span,
-            )
-        })
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .fold(boolean_literal(true, span), |rest, test| {
-            if_expr(test, rest, boolean_literal(false, span), span)
-        })
+    field_comparisons(
+        fields,
+        left_fields,
+        right_fields,
+        eq_method,
+        eq1_method,
+        span,
+    )
+    .into_iter()
+    .rev()
+    .fold(boolean_literal(true, span), |rest, test| {
+        if_expr(test, rest, boolean_literal(false, span), span)
+    })
 }

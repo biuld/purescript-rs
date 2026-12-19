@@ -1,7 +1,7 @@
 use crate::DesugarError;
 use psrs_hir::{
     Associativity, Expr, ExprKind, Pattern, PatternKind, ResolvedOperator, ResolvedTypeHead,
-    ResolvedTypeOperator, Type, TypeKind,
+    ResolvedTypeOperator, ResolvedValueOperator, Type, TypeKind,
 };
 use psrs_span::TextRange;
 
@@ -58,6 +58,16 @@ pub(super) fn validate_module(module: &psrs_hir::Module) -> Vec<DesugarError> {
 
 fn validate_expr(expression: &Expr, errors: &mut Vec<DesugarError>) {
     match &expression.kind {
+        ExprKind::Do {
+            function,
+            value,
+            continuation,
+        } => {
+            for child in [function, value, continuation] {
+                validate_expr(child, errors);
+            }
+        }
+        ExprKind::Ado(plan) => plan.visit(|child| validate_expr(child, errors)),
         ExprKind::Array(elements) => {
             for element in elements {
                 validate_expr(element, errors);
@@ -101,8 +111,16 @@ fn validate_expr(expression: &Expr, errors: &mut Vec<DesugarError>) {
             for operand in operands {
                 validate_expr(operand, errors);
             }
+            for operator in operators {
+                validate_expr(&operator.function, errors);
+            }
         }
-        ExprKind::OperatorSection { operand, .. } => validate_expr(operand, errors),
+        ExprKind::OperatorSection {
+            operator, operand, ..
+        } => {
+            validate_expr(&operator.function, errors);
+            validate_expr(operand, errors);
+        }
         ExprKind::Negate {
             function,
             expression,
@@ -319,7 +337,7 @@ fn validate_fixity_group(
 /// resolved independently.
 pub(super) fn reassociate(
     operands: Vec<Expr>,
-    operators: Vec<ResolvedOperator>,
+    operators: Vec<ResolvedValueOperator>,
     span: TextRange,
 ) -> Expr {
     assert_eq!(operands.len(), operators.len() + 1);
@@ -333,11 +351,14 @@ pub(super) fn reassociate(
     );
 
     for (operator, operand) in operators.into_iter().zip(operands) {
-        while pending.last().is_some_and(|previous: &ResolvedOperator| {
-            previous.precedence > operator.precedence
-                || (previous.precedence == operator.precedence
-                    && operator.associativity != Associativity::Right)
-        }) {
+        while pending
+            .last()
+            .is_some_and(|previous: &ResolvedValueOperator| {
+                previous.precedence > operator.precedence
+                    || (previous.precedence == operator.precedence
+                        && operator.associativity != Associativity::Right)
+            })
+        {
             reduce(&mut values, &mut pending);
         }
         pending.push(operator);
@@ -351,29 +372,16 @@ pub(super) fn reassociate(
     expression
 }
 
-fn reduce(values: &mut Vec<Expr>, operators: &mut Vec<ResolvedOperator>) {
+fn reduce(values: &mut Vec<Expr>, operators: &mut Vec<ResolvedValueOperator>) {
     let operator = operators.pop().expect("an operator is pending");
     let right = values.pop().expect("operator has a right operand");
     let left = values.pop().expect("operator has a left operand");
     let span = TextRange::new(left.span.start, right.span.end);
-    let kind = if let Some(local) = operator.local {
-        let function = Expr {
-            kind: ExprKind::Local(local),
-            span: operator.operator_span,
-        };
-        let partial = Expr {
-            kind: ExprKind::Application(Box::new(function), Box::new(left)),
-            span,
-        };
-        ExprKind::Application(Box::new(partial), Box::new(right))
-    } else {
-        ExprKind::Operator {
-            operator: operator.symbol,
-            operator_span: operator.operator_span,
-            left: Box::new(left),
-            right: Box::new(right),
-        }
+    let partial = Expr {
+        kind: ExprKind::Application(operator.function, Box::new(left)),
+        span,
     };
+    let kind = ExprKind::Application(Box::new(partial), Box::new(right));
     values.push(Expr { kind, span });
 }
 

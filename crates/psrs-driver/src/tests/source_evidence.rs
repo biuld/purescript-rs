@@ -56,6 +56,9 @@ fn collect(module: &psrs_thir::Module) -> Seen {
 fn walk_expr(expression: &psrs_thir::Expr, seen: &mut Seen) {
     use psrs_thir::ExprKind;
     match &expression.kind {
+        ExprKind::SourceInteger(_) => {
+            panic!("checked module retained an unelaborated source integer")
+        }
         ExprKind::Evidence(evidence) => walk_evidence(evidence, seen),
         ExprKind::Coerce {
             value, evidence, ..
@@ -120,7 +123,8 @@ fn walk_expr(expression: &psrs_thir::Expr, seen: &mut Seen) {
         | ExprKind::Number(_)
         | ExprKind::Boolean(_)
         | ExprKind::String(_)
-        | ExprKind::Char(_) => {}
+        | ExprKind::Char(_)
+        | ExprKind::Trap => {}
     }
 }
 

@@ -7,12 +7,14 @@ impl Checker {
         context: TypecheckContext<'_>,
     ) -> Self {
         let TypecheckContext {
+            checked_definitions: _,
             known_types,
             known_values,
             imported_instances,
             module_names,
             checked_kinds,
             checked_values,
+            checked_instances,
         } = context;
         let type_declarations = module
             .types
@@ -79,6 +81,7 @@ impl Checker {
                     .collect(),
                 imported: imported.clone(),
                 checked_values: checked_values.clone(),
+                checked_instances: checked_instances.clone(),
                 type_names: module
                     .types
                     .iter()
@@ -125,6 +128,7 @@ impl Checker {
                                 (
                                     constructor.symbol,
                                     ConstructorInfo {
+                                        span: constructor.span,
                                         symbol: constructor.symbol,
                                         name: constructor.name.clone(),
                                         type_id: declaration.id,

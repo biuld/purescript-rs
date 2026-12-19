@@ -266,7 +266,7 @@ fn attributes_backend_errors_to_their_declaring_module() {
                 && error
                     .diagnostic
                     .message
-                    .contains("closure capture is not representable in the current runtime slice")
+                    .contains("unsupported aggregate conversion between normalized runtime shapes")
         }),
         "{errors:?}"
     );

@@ -95,6 +95,8 @@ pub fn typecheck_module_with_checked_kinds(
             module_names: &module_names,
             checked_kinds,
             checked_values: &HashMap::new(),
+            checked_instances: &HashMap::new(),
+            checked_definitions: &HashMap::new(),
         },
     )
 }
@@ -155,7 +157,26 @@ pub fn typecheck_module_with_checked_kinds_and_module_names_and_warnings(
     for instance in &module.instances {
         if let Some(declaration) = checker.infer_instance_declaration(instance) {
             inferred.push(Some(declaration));
+        } else if checker.state.errors.is_empty() {
+            // Coherence checking can reject an instance before inference and
+            // omit it from the environment. Preserve that source diagnostic;
+            // only an otherwise successful module needs this internal error.
+            checker.state.errors.push(TypeCheckError::new(
+                TypeCheckErrorKind::InvalidHir,
+                instance.span,
+                "instance inference produced no checked declaration",
+            ));
         }
+    }
+
+    if checker.state.errors.is_empty()
+        && let Some(index) = inferred.iter().position(Option::is_none)
+    {
+        checker.state.errors.push(TypeCheckError::new(
+            TypeCheckErrorKind::InvalidHir,
+            module.declarations[index].span,
+            "value inference produced no checked declaration",
+        ));
     }
 
     super::checked_exports::check(&module, &inferred, &mut checker.state.errors);
@@ -167,6 +188,7 @@ pub fn typecheck_module_with_checked_kinds_and_module_names_and_warnings(
     }
     let inferred = inferred.into_iter().flatten().collect::<Vec<_>>();
     let values = checker.freeze_value_interfaces(&module, &inferred);
+    let instances = checker.freeze_instance_interfaces(&module);
     let mut types = TypeInterner::default();
     let mut generics = checker.state.generic_variables.clone();
     let external_types = module
@@ -208,7 +230,18 @@ pub fn typecheck_module_with_checked_kinds_and_module_names_and_warnings(
                 .copied()
                 .map(TypeVariableId)
                 .collect();
-            let value = checker.finalize_expr(declaration.value, &mut types, &generics)?;
+            let errors_before = checker.state.errors.len();
+            let Some(value) = checker.finalize_expr(declaration.value, &mut types, &generics)
+            else {
+                if checker.state.errors.len() == errors_before {
+                    checker.state.errors.push(TypeCheckError::new(
+                        TypeCheckErrorKind::InvalidHir,
+                        declaration.span,
+                        "checked declaration failed finalization without a diagnostic",
+                    ));
+                }
+                return None;
+            };
             Some(thir::Declaration {
                 symbol: declaration.symbol,
                 name: declaration.name,
@@ -313,19 +346,24 @@ pub fn typecheck_module_with_checked_kinds_and_module_names_and_warnings(
         type_names,
         span: module.span,
     };
-    match typed.verify() {
-        Ok(()) => Ok(TypeCheckOutput {
-            module: typed,
+    match thir::literal::elaborate(typed, context.checked_definitions) {
+        Ok(module) => Ok(TypeCheckOutput {
+            module,
             values,
+            instances,
             warnings: checker.state.warnings,
         }),
         Err(errors) => Err(errors
             .into_iter()
             .map(|error| {
                 TypeCheckError::new(
-                    TypeCheckErrorKind::InvalidHir,
+                    if error.out_of_range {
+                        TypeCheckErrorKind::IntegerOutOfRange
+                    } else {
+                        TypeCheckErrorKind::InvalidHir
+                    },
                     error.span,
-                    format!("invalid THIR: {}", error.message),
+                    error.message,
                 )
             })
             .collect()),

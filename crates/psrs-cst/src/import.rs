@@ -14,6 +14,10 @@ pub enum ExportRef {
     Value(CstName),
     Operator(CstName),
     TypeOperator(CstName),
+    Class {
+        class_keyword_span: TextRange,
+        name: CstName,
+    },
     Type {
         name: CstName,
         members: Option<TypeMembers>,
@@ -28,6 +32,10 @@ impl ExportRef {
             | Self::Operator(name)
             | Self::TypeOperator(name)
             | Self::Module(name) => name.span,
+            Self::Class {
+                class_keyword_span,
+                name,
+            } => TextRange::new(class_keyword_span.start, name.span.end),
             Self::Type { name, members } => match members {
                 Some(members) => TextRange::new(name.span.start, members.span.end),
                 None => name.span,

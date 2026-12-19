@@ -13,9 +13,11 @@ mod primitive_interface_tests;
 #[cfg(test)]
 mod tests;
 
-mod interface;
-
-use interface::Interface;
+use super::interface::Interface;
+use crate::scope::ScopedName;
+use psrs_hir::Namespace;
+mod imports;
+use imports::build_import;
 
 /// Whether the compiler provides `name` as a primitive interface rather than
 /// from source. A library file with the same name must not shadow it.
@@ -28,6 +30,20 @@ pub fn compiler_provided_module(name: &str) -> bool {
 pub struct ProgramError {
     pub module: usize,
     pub error: ResolveError,
+}
+
+/// A P3 warning attributed to its introducing source module.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProgramWarning {
+    pub module: usize,
+    pub warning: super::ResolveWarning,
+}
+
+/// All P3 outcomes, including warnings from modules that subsequently fail.
+pub struct ProgramResolution {
+    pub modules: Vec<Option<hir::Module>>,
+    pub errors: Vec<ProgramError>,
+    pub warnings: Vec<ProgramWarning>,
 }
 
 /// Options that control how strictly a program is resolved.
@@ -70,6 +86,32 @@ pub fn resolve_program_partial(
     modules: Vec<ast::Module>,
     options: ResolveOptions,
 ) -> (Vec<Option<hir::Module>>, Vec<ProgramError>) {
+    let output = resolve_program_partial_with_warnings(modules, options);
+    (output.modules, output.errors)
+}
+
+pub fn resolve_program_with_warnings(
+    modules: Vec<ast::Module>,
+    options: ResolveOptions,
+) -> Result<(Vec<hir::Module>, Vec<ProgramWarning>), Vec<ProgramError>> {
+    let output = resolve_program_partial_with_warnings(modules, options);
+    if !output.errors.is_empty() {
+        return Err(output.errors);
+    }
+    Ok((
+        output
+            .modules
+            .into_iter()
+            .map(|module| module.expect("all modules resolved"))
+            .collect(),
+        output.warnings,
+    ))
+}
+
+pub fn resolve_program_partial_with_warnings(
+    modules: Vec<ast::Module>,
+    options: ResolveOptions,
+) -> ProgramResolution {
     let names: Vec<String> = modules
         .iter()
         .map(|module| module.name.text.clone())
@@ -90,23 +132,36 @@ pub fn resolve_program_partial(
         }
     }
     if !errors.is_empty() {
-        return ((0..modules.len()).map(|_| None).collect(), errors);
+        return ProgramResolution {
+            modules: (0..modules.len()).map(|_| None).collect(),
+            errors,
+            warnings: vec![],
+        };
     }
 
     let edges = build_edges(&modules, &registry, &mut errors);
     if !options.tolerate_missing_modules && !errors.is_empty() {
-        return ((0..modules.len()).map(|_| None).collect(), errors);
+        return ProgramResolution {
+            modules: (0..modules.len()).map(|_| None).collect(),
+            errors,
+            warnings: vec![],
+        };
     }
 
     let order = topological_order(&edges, &names, &mut errors);
     if !options.tolerate_missing_modules && !errors.is_empty() {
-        return ((0..modules.len()).map(|_| None).collect(), errors);
+        return ProgramResolution {
+            modules: (0..modules.len()).map(|_| None).collect(),
+            errors,
+            warnings: vec![],
+        };
     }
 
     let mut ast_modules: Vec<Option<ast::Module>> = modules.into_iter().map(Some).collect();
     let mut interfaces: Vec<Option<Interface>> = (0..ast_modules.len()).map(|_| None).collect();
     let mut resolved: Vec<Option<hir::Module>> = (0..ast_modules.len()).map(|_| None).collect();
 
+    let mut warnings = Vec::new();
     for &index in &order {
         let Some(module) = ast_modules[index].take() else {
             continue;
@@ -117,23 +172,26 @@ pub fn resolve_program_partial(
             imports,
             export_items: module.exports.clone(),
         };
-        match resolve_ast_module(module, ModuleId(index as u32), inputs) {
-            Ok(module) => {
-                interfaces[index] = Some(Interface::from_module(&module));
-                resolved[index] = Some(module);
-            }
-            Err(module_errors) => {
-                for error in module_errors {
-                    errors.push(ProgramError {
-                        module: index,
-                        error,
-                    });
-                }
-            }
+        let output = resolve_ast_module(module, ModuleId(index as u32), inputs);
+        warnings.extend(output.warnings.into_iter().map(|warning| ProgramWarning {
+            module: index,
+            warning,
+        }));
+        errors.extend(output.errors.into_iter().map(|error| ProgramError {
+            module: index,
+            error,
+        }));
+        if let Some(module) = output.module {
+            interfaces[index] = Some(Interface::from_module(&module));
+            resolved[index] = Some(module);
         }
     }
 
-    (resolved, errors)
+    ProgramResolution {
+        modules: resolved,
+        errors,
+        warnings,
+    }
 }
 
 fn build_edges(
@@ -244,207 +302,6 @@ fn build_imports(
     imports
 }
 
-fn build_import(
-    module_index: usize,
-    import: &ast::Import,
-    target: ModuleId,
-    interface: Option<&Interface>,
-    errors: &mut Vec<ProgramError>,
-) -> hir::Import {
-    let mut symbols = Vec::new();
-    let mut types = Vec::new();
-    if let Some(interface) = interface {
-        match &import.list {
-            None => {
-                for (name, symbol) in &interface.values {
-                    symbols.push(imported(*symbol, name, name, import.span));
-                }
-                for (name, reference) in &interface.types {
-                    let mut imported = imported_type(
-                        *reference,
-                        name,
-                        import.span,
-                        reference_is_opaque(interface, *reference),
-                    );
-                    imported.constructors = interface
-                        .constructors
-                        .get(name)
-                        .cloned()
-                        .unwrap_or_default();
-                    types.push(imported);
-                }
-            }
-            Some(list) if list.hiding => {
-                let mut hidden = HashSet::new();
-                for item in &list.items {
-                    let name = item.name();
-                    if !interface.values.contains_key(&name.text)
-                        && !interface.types.contains_key(&name.text)
-                    {
-                        errors.push(ProgramError {
-                            module: module_index,
-                            error: ResolveError::named(
-                                ResolveErrorKind::UnknownImport,
-                                name.text.clone(),
-                                name.span,
-                            ),
-                        });
-                    }
-                    hidden.insert(name.text.clone());
-                }
-                for (name, symbol) in &interface.values {
-                    if !hidden.contains(name) {
-                        symbols.push(imported(*symbol, name, name, import.span));
-                    }
-                }
-                for (name, reference) in &interface.types {
-                    if !hidden.contains(name) {
-                        let mut imported = imported_type(
-                            *reference,
-                            name,
-                            import.span,
-                            reference_is_opaque(interface, *reference),
-                        );
-                        imported.constructors = interface
-                            .constructors
-                            .get(name)
-                            .cloned()
-                            .unwrap_or_default();
-                        types.push(imported);
-                    }
-                }
-            }
-            Some(list) => {
-                for item in &list.items {
-                    match item {
-                        ast::ImportRef::Value(name) | ast::ImportRef::Operator(name) => {
-                            match interface.values.get(&name.text) {
-                                Some(symbol) => symbols
-                                    .push(imported(*symbol, &name.text, &name.text, name.span)),
-                                None => unknown_import(module_index, name, errors),
-                            }
-                        }
-                        ast::ImportRef::Type { name, members } => {
-                            let Some(reference) = interface.types.get(&name.text).copied() else {
-                                unknown_import(module_index, name, errors);
-                                continue;
-                            };
-                            let mut imported_ty = imported_type(
-                                reference,
-                                &name.text,
-                                name.span,
-                                reference_is_opaque(interface, reference),
-                            );
-                            match members {
-                                None => {}
-                                Some(members) if members.all => {
-                                    imported_ty.constructors = interface
-                                        .constructors
-                                        .get(&name.text)
-                                        .cloned()
-                                        .unwrap_or_default();
-                                    for (member, symbol) in &imported_ty.constructors {
-                                        symbols.push(imported(*symbol, member, member, name.span));
-                                    }
-                                }
-                                Some(members) => {
-                                    let available = interface.constructors.get(&name.text);
-                                    for member in &members.names {
-                                        let found = available.and_then(|constructors| {
-                                            constructors
-                                                .iter()
-                                                .find(|(name, _)| *name == member.text)
-                                        });
-                                        match found {
-                                            Some((constructor_name, symbol)) => {
-                                                imported_ty
-                                                    .constructors
-                                                    .push((constructor_name.clone(), *symbol));
-                                                symbols.push(imported(
-                                                    *symbol,
-                                                    constructor_name,
-                                                    constructor_name,
-                                                    member.span,
-                                                ));
-                                            }
-                                            None => errors.push(ProgramError {
-                                                module: module_index,
-                                                error: ResolveError::named(
-                                                    ResolveErrorKind::UnknownImportDataConstructor,
-                                                    member.text.clone(),
-                                                    member.span,
-                                                ),
-                                            }),
-                                        }
-                                    }
-                                }
-                            }
-                            types.push(imported_ty);
-                        }
-                        ast::ImportRef::Class(name) => {
-                            match interface.types.get(&name.text).copied() {
-                                Some(TypeReference::Named(id)) => {
-                                    types.push(imported_type(
-                                        TypeReference::Named(id),
-                                        &name.text,
-                                        name.span,
-                                        interface.opaque.contains(&id),
-                                    ));
-                                }
-                                Some(TypeReference::Builtin(_)) | None => {
-                                    unknown_import(module_index, name, errors)
-                                }
-                            }
-                        }
-                        ast::ImportRef::TypeOperator(name) => {
-                            match interface.types.get(&name.text).copied() {
-                                Some(reference)
-                                    if interface.type_fixities.contains_key(&name.text) =>
-                                {
-                                    types.push(imported_type(
-                                        reference,
-                                        &name.text,
-                                        name.span,
-                                        reference_is_opaque(interface, reference),
-                                    ));
-                                }
-                                _ => unknown_import(module_index, name, errors),
-                            }
-                        }
-                        ast::ImportRef::Module(_) => {}
-                    }
-                }
-            }
-        }
-    }
-    let imported_names: HashSet<String> = symbols
-        .iter()
-        .map(|symbol| symbol.local_name.clone())
-        .chain(types.iter().map(|ty| ty.name.clone()))
-        .collect();
-    let fixities = interface
-        .into_iter()
-        .flat_map(|interface| {
-            interface
-                .value_fixities
-                .iter()
-                .chain(interface.type_fixities.iter())
-                .filter(|(name, _)| imported_names.contains(*name))
-                .map(|(_, fixity)| fixity.clone())
-        })
-        .collect();
-    hir::Import {
-        module: target,
-        module_name: import.module.text.clone(),
-        alias: import.alias.as_ref().map(|alias| alias.text.clone()),
-        hiding: import.list.as_ref().is_some_and(|list| list.hiding),
-        symbols,
-        types,
-        fixities,
-        span: import.span,
-    }
-}
-
 fn unknown_import(module_index: usize, name: &ast::Name, errors: &mut Vec<ProgramError>) {
     errors.push(ProgramError {
         module: module_index,
@@ -457,13 +314,15 @@ fn unknown_import(module_index: usize, name: &ast::Name, errors: &mut Vec<Progra
 }
 
 fn imported(
-    symbol: SymbolId,
+    definition: &super::interface::ValueDefinition,
     local_name: &str,
     external_name: &str,
     span: TextRange,
 ) -> ImportedSymbol {
     ImportedSymbol {
-        symbol,
+        symbol: definition.symbol,
+        namespace: definition.namespace,
+        defined_in: definition.defined_in.clone(),
         local_name: local_name.to_string(),
         external_name: external_name.to_string(),
         span,
@@ -471,16 +330,18 @@ fn imported(
 }
 
 fn imported_type(
-    reference: TypeReference,
-    name: &str,
+    definition: &super::interface::TypeDefinition,
+    key: &ScopedName,
     span: TextRange,
-    opaque: bool,
+    interface: &Interface,
 ) -> ImportedType {
     ImportedType {
-        reference,
-        name: name.to_string(),
+        defined_in: definition.defined_in.clone(),
+        reference: definition.reference,
+        name: key.name.clone(),
         span,
-        opaque,
+        opaque: reference_is_opaque(interface, definition.reference),
+        namespace: key.namespace,
         constructors: Vec::new(),
     }
 }

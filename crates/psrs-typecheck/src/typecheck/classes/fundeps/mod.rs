@@ -307,7 +307,7 @@ impl Checker {
             }
             let ambiguous = variables
                 .difference(&determined)
-                // A rigid variable belongs to an enclosing forall or given
+                // A rigid variable belongs to an enclosing forall
                 // scope. Its obligation is checked at that use site and does
                 // not become an unconstrained variable of the declaration
                 // currently discharging the worklist.

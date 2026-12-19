@@ -12,49 +12,65 @@ impl Checker {
     pub(in crate::typecheck) fn abstract_dictionaries(
         &mut self,
         residual: &[usize],
-    ) -> Vec<(LocalId, InferType)> {
-        residual
-            .iter()
-            .map(|&index| {
-                let id = LocalId(self.state.next_dictionary_local);
-                self.state.next_dictionary_local += 1;
-                let Some(wanted) = self.state.wanted.get_mut(index) else {
-                    return (id, InferType::RowEmpty);
-                };
-                let dictionary_type = wanted.dictionary_type.clone();
-                wanted.solution = Some(WantedSolution::Abstracted(id));
-                (id, dictionary_type)
-            })
-            .collect()
+        span: TextRange,
+    ) -> Option<Vec<(LocalId, InferType)>> {
+        // Validate the entire index set before allocating or changing any
+        // wanted. A missing later root cannot leave a partial abstraction.
+        let wanted = self.residual_wanted(residual, span)?;
+        Some(
+            residual
+                .iter()
+                .zip(wanted)
+                .map(|(&index, wanted)| {
+                    let id = LocalId(self.state.next_dictionary_local);
+                    self.state.next_dictionary_local += 1;
+                    self.state.wanted[index].solution = Some(WantedSolution::Abstracted(id));
+                    (id, wanted.dictionary_type)
+                })
+                .collect(),
+        )
     }
 
-    /// The wanted constraints a retained index set names, in the order the indices
-    /// were given.
+    /// Read a complete retained set, preserving its order and origins. Missing
+    /// metadata is an error rather than a shorter successful constraint list.
     pub(in crate::typecheck) fn residual_wanted(
-        &self,
+        &mut self,
         residual: &[usize],
-    ) -> Vec<WantedConstraint> {
+        span: TextRange,
+    ) -> Option<Vec<WantedConstraint>> {
         residual
             .iter()
-            .filter_map(|&index| self.state.wanted.get(index).cloned())
+            .map(|&index| self.required_wanted(index, span))
             .collect()
     }
 
-    /// The class constraints a retained wanted set denotes, in the order they
-    /// arose and with the origin each obligation keeps.
+    fn required_wanted(&mut self, index: usize, span: TextRange) -> Option<WantedConstraint> {
+        let wanted = self.state.wanted.get(index).cloned();
+        if wanted.is_none() {
+            self.state.errors.push(TypeCheckError::new(
+                TypeCheckErrorKind::InvalidHir,
+                span,
+                "reference to missing wanted evidence",
+            ));
+        }
+        wanted
+    }
+
     pub(in crate::typecheck) fn retained_constraints(
-        &self,
+        &mut self,
         residual: &[usize],
-    ) -> Vec<ClassConstraint> {
-        residual
-            .iter()
-            .filter_map(|&index| self.state.wanted.get(index))
-            .map(|wanted| ClassConstraint {
-                class_id: wanted.class_id,
-                arguments: wanted.arguments.clone(),
-                span: wanted.span,
-            })
-            .collect()
+        span: TextRange,
+    ) -> Option<Vec<ClassConstraint>> {
+        Some(
+            self.residual_wanted(residual, span)?
+                .into_iter()
+                .map(|wanted| ClassConstraint {
+                    class_id: wanted.class_id,
+                    arguments: wanted.arguments,
+                    span: wanted.span,
+                })
+                .collect(),
+        )
     }
 
     /// Wraps a constrained body in one lambda per synthesized dictionary
@@ -92,10 +108,11 @@ impl Checker {
     pub(in crate::typecheck) fn wanted_evidence(
         &mut self,
         index: usize,
+        span: TextRange,
         interner: &mut TypeInterner,
         generics: &HashSet<u32>,
     ) -> Option<thir::Evidence> {
-        let wanted = self.state.wanted.get(index)?.clone();
+        let wanted = self.required_wanted(index, span)?;
         self.constraint_evidence(&wanted, interner, generics)
     }
 
@@ -105,7 +122,14 @@ impl Checker {
         interner: &mut TypeInterner,
         generics: &HashSet<u32>,
     ) -> Option<thir::Evidence> {
-        let solution = constraint.solution.clone()?;
+        let Some(solution) = constraint.solution.clone() else {
+            self.state.errors.push(TypeCheckError::new(
+                TypeCheckErrorKind::InvalidHir,
+                constraint.span,
+                "wanted evidence has no solved dictionary",
+            ));
+            return None;
+        };
         let ty = self.finalize_type(
             &constraint.dictionary_type,
             constraint.span,

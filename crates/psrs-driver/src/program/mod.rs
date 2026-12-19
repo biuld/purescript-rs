@@ -8,7 +8,9 @@ use super::{
 
 pub use compilation::compile_program_sources;
 pub use lenient::{
-    check_program_kinds_lenient, check_program_lenient, check_program_types_lenient,
+    check_program_kinds_lenient, check_program_kinds_lenient_with_warnings, check_program_lenient,
+    check_program_lenient_with_warnings, check_program_types_lenient,
+    check_program_types_lenient_with_warnings,
 };
 #[cfg(test)]
 pub(crate) use library::compile_program_sources_with_prelude_target;
@@ -83,6 +85,12 @@ pub(super) use lowering::lower_program_to_core_and_warnings;
 pub fn resolve_program_sources(
     sources: &[(&str, &str)],
 ) -> Result<Vec<psrs_hir::Module>, Vec<ProgramDiagnostic>> {
+    resolve_program_sources_with_warnings(sources).map(|(modules, _warnings)| modules)
+}
+
+pub fn resolve_program_sources_with_warnings(
+    sources: &[(&str, &str)],
+) -> Result<(Vec<psrs_hir::Module>, Vec<ProgramWarning>), Vec<ProgramDiagnostic>> {
     let mut modules = Vec::with_capacity(sources.len());
     let mut errors = Vec::new();
     for (index, (name, text)) in sources.iter().enumerate() {
@@ -101,8 +109,11 @@ pub fn resolve_program_sources(
     if !errors.is_empty() {
         return Err(errors);
     }
-    match psrs_resolve::resolve_program(modules) {
-        Ok(resolved) => Ok(resolved),
+    match psrs_resolve::resolve_program_with_warnings(
+        modules,
+        psrs_resolve::ResolveOptions::default(),
+    ) {
+        Ok((resolved, warnings)) => Ok((resolved, resolution_warnings(warnings))),
         Err(program_errors) => Err(program_errors
             .into_iter()
             .map(|error| ProgramDiagnostic {
@@ -118,6 +129,21 @@ pub fn resolve_program_sources(
     }
 }
 
+fn resolution_warnings(warnings: Vec<psrs_resolve::ProgramWarning>) -> Vec<ProgramWarning> {
+    warnings
+        .into_iter()
+        .map(|warning| ProgramWarning {
+            source: DiagnosticOrigin::Source(warning.module),
+            diagnostic: coded_diagnostic(
+                "P3 resolve",
+                warning.warning.span,
+                Some(warning.warning.error_code()),
+                warning.warning.message(),
+            ),
+        })
+        .collect()
+}
+
 pub(crate) fn check_program_with_trusted_prefix_and_warnings(
     sources: &[(&str, &str)],
     trusted_prefix: usize,
@@ -130,8 +156,10 @@ fn typecheck_program_sources_with_trusted_prefix_and_warnings(
     sources: &[(&str, &str)],
     trusted_prefix: usize,
 ) -> Result<(Vec<psrs_thir::Module>, Vec<ProgramWarning>), Vec<ProgramDiagnostic>> {
-    let modules = resolve_program_sources(sources)?;
-    typecheck_program_with_warnings(modules, trusted_prefix)
+    let (modules, mut warnings) = resolve_program_sources_with_warnings(sources)?;
+    let (typed, type_warnings) = typecheck_program_with_warnings(modules, trusted_prefix)?;
+    warnings.extend(type_warnings);
+    Ok((typed, warnings))
 }
 
 pub(super) fn typecheck_program_with_warnings(
@@ -240,7 +268,9 @@ fn typecheck_resolved_program_with_warnings(
     let mut slots = modules.into_iter().map(Some).collect::<Vec<_>>();
     let mut typed = (0..slots.len()).map(|_| None).collect::<Vec<_>>();
     let mut value_interfaces = HashMap::new();
+    let mut instance_interfaces = HashMap::new();
     let mut checked_modules = HashSet::new();
+    let mut checked_definitions = HashMap::new();
     for index in order {
         let Some(module) = slots[index].take() else {
             continue;
@@ -270,6 +300,16 @@ fn typecheck_resolved_program_with_warnings(
             &instance_sets,
             &exported_instances,
         );
+        let checked_instances = imported_instances
+            .iter()
+            .filter_map(|instance| {
+                instance_interfaces.get(&instance.symbol).map(
+                    |signature: &psrs_typecheck::CheckedInstanceSignature| {
+                        (instance.symbol, signature.clone())
+                    },
+                )
+            })
+            .collect::<HashMap<_, _>>();
         let check =
             psrs_typecheck::typecheck_module_with_checked_kinds_and_module_names_and_warnings(
                 module,
@@ -277,19 +317,24 @@ fn typecheck_resolved_program_with_warnings(
                 None,
                 false,
                 psrs_typecheck::TypecheckContext {
+                    checked_definitions: &checked_definitions,
                     known_types: &known_types,
                     known_values: &known_values,
                     imported_instances: &imported_instances,
                     module_names: &module_names,
                     checked_kinds: &checked_kinds,
                     checked_values: &checked_values,
+                    checked_instances: &checked_instances,
                 },
             );
         match check {
             Ok(output) => {
                 value_interfaces.extend(output.values);
+                instance_interfaces.extend(output.instances);
                 checked_modules.insert(index);
-                typed[index] = Some(output.module);
+                let module = std::sync::Arc::new(output.module);
+                checked_definitions.insert(module.id, module.clone());
+                typed[index] = Some(module);
                 warnings.extend(output.warnings.into_iter().map(|warning| ProgramWarning {
                     source: DiagnosticOrigin::Source(index),
                     diagnostic: coded_diagnostic(
@@ -316,7 +361,15 @@ fn typecheck_resolved_program_with_warnings(
         }
     }
     if errors.is_empty() {
-        Ok((typed.into_iter().flatten().collect(), warnings))
+        drop(checked_definitions);
+        Ok((
+            typed
+                .into_iter()
+                .flatten()
+                .map(std::sync::Arc::unwrap_or_clone)
+                .collect(),
+            warnings,
+        ))
     } else {
         Err(errors)
     }

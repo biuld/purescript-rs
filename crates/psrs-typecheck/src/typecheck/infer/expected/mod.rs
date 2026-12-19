@@ -108,6 +108,22 @@ impl Checker {
             });
         }
 
+        if let hir::ExprKind::RecordUpdate {
+            expression: record,
+            fields,
+        } = &expression.kind
+            && record_row(&expected).is_some()
+        {
+            let (kind, actual) =
+                self.infer_record_update(record, fields, expression.span, Some(&expected))?;
+            self.subsume(actual, expected.clone(), expression.span);
+            return Some(InferredExpr {
+                kind,
+                ty: expected,
+                span: expression.span,
+            });
+        }
+
         if let hir::ExprKind::Array(elements) = &expression.kind
             && let InferType::Application(function, element) = &expected
             && matches!(**function, InferType::Constructor(TypeConstructor::Array))

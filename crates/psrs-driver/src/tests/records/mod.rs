@@ -317,7 +317,7 @@ main = swapped { y: true, x: 1 }
 }
 
 #[test]
-fn rejects_a_missing_open_record_field_and_a_duplicate_label() {
+fn rejects_missing_declared_and_rigid_record_fields() {
     let missing = "\
 module Main where
 getX :: forall r. { x :: Int | r } -> Int
@@ -346,12 +346,11 @@ bad :: { x :: Int, x :: Boolean } -> Int
 bad record = record.x
 main = bad { x: 1 }
 ";
-    let errors = check_source("Main.purs", duplicate).expect_err("duplicate label");
+    let errors = check_source("Main.purs", duplicate).expect_err("missing second occurrence");
     assert!(errors.iter().any(|error| {
         error.stage == "P5 typecheck"
-            && error
-                .message
-                .contains("record label `x` occurs more than once")
+            && error.code == Some("PropertyIsMissing")
+            && error.message.contains("`x`")
     }));
 }
 

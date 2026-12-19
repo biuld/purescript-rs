@@ -59,7 +59,7 @@ impl<'a> Parser<'a> {
     pub(crate) fn starts_label_at(&self, offset: usize) -> bool {
         match &self.peek(offset).kind {
             LayoutTokenKind::Raw(RawTokenKind::LowerIdent(_) | RawTokenKind::String(_)) => true,
-            LayoutTokenKind::Raw(kind) => label_keyword(kind).is_some(),
+            LayoutTokenKind::Raw(kind) => kind.keyword_label().is_some(),
             _ => false,
         }
     }
@@ -70,7 +70,7 @@ impl<'a> Parser<'a> {
             LayoutTokenKind::Raw(RawTokenKind::LowerIdent(name) | RawTokenKind::String(name)) => {
                 name.clone()
             }
-            LayoutTokenKind::Raw(kind) => match label_keyword(kind) {
+            LayoutTokenKind::Raw(kind) => match kind.keyword_label() {
                 Some(text) => text.to_owned(),
                 None => {
                     return Err(self.error(format!("expected {what}, found {}", self.found())));
@@ -114,22 +114,6 @@ impl<'a> Parser<'a> {
         match token.kind {
             LayoutTokenKind::Raw(RawTokenKind::LowerIdent(_)) => {
                 let name = self.parse_qualified_value_name()?;
-                if self.at_raw(&RawTokenKind::Dot) {
-                    let dot = self.current();
-                    if dot.span.start == name.span.end {
-                        match self.peek(1).kind {
-                            LayoutTokenKind::Raw(RawTokenKind::Do) => {
-                                self.bump();
-                                return self.parse_do(false);
-                            }
-                            LayoutTokenKind::Raw(RawTokenKind::Ado) => {
-                                self.bump();
-                                return self.parse_do(true);
-                            }
-                            _ => {}
-                        }
-                    }
-                }
                 Ok(Expr {
                     kind: ExprKind::Name(name.clone()),
                     span: name.span,
@@ -144,17 +128,45 @@ impl<'a> Parser<'a> {
             }
             LayoutTokenKind::Raw(RawTokenKind::UpperIdent(_)) => {
                 let name = self.parse_qualified_value_name()?;
-                if self.at_raw(&RawTokenKind::Dot) {
+                if matches!(
+                    self.tokens[self.cursor - 1].kind,
+                    LayoutTokenKind::Raw(RawTokenKind::UpperIdent(_))
+                ) && self.at_raw(&RawTokenKind::Dot)
+                {
                     let dot = self.current();
                     if dot.span.start == name.span.end {
+                        if matches!(
+                            self.peek(1).kind,
+                            LayoutTokenKind::Raw(RawTokenKind::Do | RawTokenKind::Ado)
+                        ) && self.peek(1).span.start != dot.span.end
+                        {
+                            return Err(ParseError {
+                                span: self.peek(1).span,
+                                message:
+                                    "a qualified do/ado keyword must immediately follow its dot"
+                                        .into(),
+                            });
+                        }
                         match self.peek(1).kind {
                             LayoutTokenKind::Raw(RawTokenKind::Do) => {
-                                self.bump();
-                                return self.parse_do(false);
+                                let dot_span = self.bump().span;
+                                return self.parse_do(
+                                    false,
+                                    Some(psrs_cst::DoQualifier {
+                                        module: name,
+                                        dot_span,
+                                    }),
+                                );
                             }
                             LayoutTokenKind::Raw(RawTokenKind::Ado) => {
-                                self.bump();
-                                return self.parse_do(true);
+                                let dot_span = self.bump().span;
+                                return self.parse_do(
+                                    true,
+                                    Some(psrs_cst::DoQualifier {
+                                        module: name,
+                                        dot_span,
+                                    }),
+                                );
                             }
                             _ => {}
                         }
@@ -222,8 +234,8 @@ impl<'a> Parser<'a> {
             LayoutTokenKind::Raw(RawTokenKind::If) => self.parse_if(),
             LayoutTokenKind::Raw(RawTokenKind::Let) => self.parse_let(),
             LayoutTokenKind::Raw(RawTokenKind::Case) => self.parse_case(),
-            LayoutTokenKind::Raw(RawTokenKind::Do) => self.parse_do(false),
-            LayoutTokenKind::Raw(RawTokenKind::Ado) => self.parse_do(true),
+            LayoutTokenKind::Raw(RawTokenKind::Do) => self.parse_do(false, None),
+            LayoutTokenKind::Raw(RawTokenKind::Ado) => self.parse_do(true, None),
             _ => Err(self.error(format!("expected expression, found {}", self.found()))),
         }
     }
@@ -262,7 +274,7 @@ impl<'a> Parser<'a> {
 
     pub(super) fn parse_qualified_value_name(&mut self) -> Result<CstName, ParseError> {
         let token = self.current().clone();
-        let allow_qualification = matches!(
+        let mut allow_qualification = matches!(
             &token.kind,
             LayoutTokenKind::Raw(RawTokenKind::UpperIdent(_))
         );
@@ -282,6 +294,8 @@ impl<'a> Parser<'a> {
                 break;
             }
             let part = self.peek(1).clone();
+            let is_module_part =
+                matches!(part.kind, LayoutTokenKind::Raw(RawTokenKind::UpperIdent(_)));
             let (text, span) = match part.kind {
                 LayoutTokenKind::Raw(RawTokenKind::LowerIdent(text))
                 | LayoutTokenKind::Raw(RawTokenKind::UpperIdent(text)) => (text, part.span),
@@ -296,6 +310,7 @@ impl<'a> Parser<'a> {
                 format!("{}.{}", name.text, text),
                 TextRange::new(name.span.start, span.end),
             );
+            allow_qualification = is_module_part;
         }
         if allow_qualification && self.at_raw(&RawTokenKind::Dot) {
             let dot_span = self.current().span;
@@ -356,36 +371,4 @@ impl<'a> Parser<'a> {
         self.bump();
         Some(CstName::new(name, token.span))
     }
-}
-
-fn label_keyword(kind: &RawTokenKind) -> Option<&'static str> {
-    Some(match kind {
-        RawTokenKind::Ado => "ado",
-        RawTokenKind::As => "as",
-        RawTokenKind::Case => "case",
-        RawTokenKind::Class => "class",
-        RawTokenKind::Data => "data",
-        RawTokenKind::Derive => "derive",
-        RawTokenKind::Do => "do",
-        RawTokenKind::Else => "else",
-        RawTokenKind::Forall => "forall",
-        RawTokenKind::Foreign => "foreign",
-        RawTokenKind::Hiding => "hiding",
-        RawTokenKind::If => "if",
-        RawTokenKind::Import => "import",
-        RawTokenKind::In => "in",
-        RawTokenKind::Infix => "infix",
-        RawTokenKind::Infixl => "infixl",
-        RawTokenKind::Infixr => "infixr",
-        RawTokenKind::Instance => "instance",
-        RawTokenKind::Let => "let",
-        RawTokenKind::Module => "module",
-        RawTokenKind::Newtype => "newtype",
-        RawTokenKind::Of => "of",
-        RawTokenKind::Role => "role",
-        RawTokenKind::Then => "then",
-        RawTokenKind::Type => "type",
-        RawTokenKind::Where => "where",
-        _ => return None,
-    })
 }

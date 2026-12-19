@@ -7,6 +7,7 @@ mod method;
 mod variables;
 
 use method::validate_method_signature;
+mod imported;
 mod instance_head;
 
 use instance_head::validate_head_shapes;
@@ -217,10 +218,22 @@ impl Checker {
             self.record_instance(instance, true);
         }
         for instance in imported {
-            // Re-elaboration of an imported instance must not produce
-            // diagnostics or consume local dictionary parameters: its defining
-            // module already validated it. The instance stays searchable, so
-            // this discards diagnostics only and keeps what it elaborated.
+            if let Some(signature) = self.env.checked_instances.get(&instance.symbol).cloned() {
+                self.record_checked_instance(instance, &signature);
+                continue;
+            }
+            if contains_wildcard(&instance.head) || instance.context.iter().any(contains_wildcard) {
+                self.state.errors.push(TypeCheckError::new(
+                    TypeCheckErrorKind::InvalidHir,
+                    instance.span,
+                    "imported instance wildcard has no successful checked producer interface",
+                ));
+                continue;
+            }
+            // Low-level callers may supply trusted concrete source heads
+            // without a producer interface. They must already be checked;
+            // wildcards require the closed producer fact above. Re-elaboration
+            // consumes no local dictionary parameters or producer diagnostics.
             self.without_diagnostics(|checker| checker.record_instance(instance, false));
         }
         self.validate_instance_overlaps(module);
@@ -307,6 +320,11 @@ impl Checker {
             };
             head_arguments[1] = resolved;
         }
+        self.note_constraint_kinds(&ClassConstraint {
+            class_id: instance.class_id,
+            arguments: head_arguments.clone(),
+            span: instance.head.span,
+        });
         // The official determined-instance-head rule, applied per argument
         // after synonyms expand (`checkTypeClassInstance` in `purs`'s
         // `TypeChecker.hs`).

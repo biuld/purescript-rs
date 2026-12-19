@@ -1,0 +1,226 @@
+[
+  {
+    "name": "maximum",
+    "module": "LiteralCase0",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = 2147483647\n",
+    "accepted": true,
+    "expected": 2147483647
+  },
+  {
+    "name": "positive-overflow",
+    "module": "LiteralCase1",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = 2147483648\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "minimum",
+    "module": "LiteralCase2",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = -2147483648\n",
+    "accepted": true,
+    "expected": -2147483648
+  },
+  {
+    "name": "negative-overflow",
+    "module": "LiteralCase3",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = -2147483649\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "negative-huge",
+    "module": "LiteralCase4",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = -999999999999999999999999999999999999\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "minimum-hex",
+    "module": "LiteralCase5",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = -0x80000000\n",
+    "accepted": true,
+    "expected": -2147483648
+  },
+  {
+    "name": "hex-overflow",
+    "module": "LiteralCase6",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = 0x80000000\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "explicit-negate-minimum",
+    "module": "LiteralCase7",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = negate 2147483648\n",
+    "accepted": true,
+    "expected": -2147483648
+  },
+  {
+    "name": "qualified-negate-minimum",
+    "module": "LiteralCase8",
+    "source": "module Main where\nimport Prelude as P\nmain :: Int\nmain = P.negate 2147483648\n",
+    "accepted": true,
+    "expected": -2147483648
+  },
+  {
+    "name": "double-minimum",
+    "module": "LiteralCase9",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = -(-2147483648)\n",
+    "accepted": true,
+    "expected": -2147483648
+  },
+  {
+    "name": "shadow-identity",
+    "module": "LiteralCase10",
+    "source": "module Main where\nimport Prelude hiding (negate)\nnegate :: Int -> Int\nnegate x = x\nmain :: Int\nmain = -2147483648\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "shadow-constant",
+    "module": "LiteralCase11",
+    "source": "module Main where\nimport Prelude hiding (negate)\nnegate :: Int -> Int\nnegate _ = 42\nmain :: Int\nmain = -2147483648\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "local-constant",
+    "module": "LiteralCase12",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = let negate _ = 42 in -2147483648\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "local-identity",
+    "module": "LiteralCase13",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = let negate x = x in -2147483648\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "direct-ignored-argument",
+    "module": "LiteralCase14",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = (\\_ -> 42) 2147483648\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "unreferenced-overflow",
+    "module": "LiteralCase15",
+    "source": "module Main where\nimport Prelude\nbad :: Int\nbad = 2147483648\nmain :: Int\nmain = 42\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "unreachable-overflow",
+    "module": "LiteralCase16",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = if true then 42 else 2147483648\n",
+    "accepted": true,
+    "expected": 42
+  },
+  {
+    "name": "subtract-from-zero",
+    "module": "LiteralCase17",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = 0 - 2147483648\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "subtract-from-one",
+    "module": "LiteralCase18",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = 1 - 2147483648\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "negate-through-local-alias",
+    "module": "LiteralCase19",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = let f = negate in f 2147483648\n",
+    "accepted": true,
+    "expected": -2147483648
+  },
+  {
+    "name": "negate-through-global-alias",
+    "module": "LiteralCase20",
+    "source": "module Main where\nimport Prelude\nf :: Int -> Int\nf = negate\nmain :: Int\nmain = f 2147483648\n",
+    "accepted": true,
+    "expected": -2147483648
+  },
+  {
+    "name": "negate-through-wrapper",
+    "module": "LiteralCase21",
+    "source": "module Main where\nimport Prelude\nf :: Int -> Int\nf x = negate x\nmain :: Int\nmain = f 2147483648\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "negative-parenthesized",
+    "module": "LiteralCase22",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = -(2147483648)\n",
+    "accepted": true,
+    "expected": -2147483648
+  },
+  {
+    "name": "negative-huge-unreachable",
+    "module": "LiteralCase23",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = if true then 42 else 999999999999999999999999999999999999\n",
+    "accepted": true,
+    "expected": 42
+  },
+  {
+    "name": "negative-known-overflow",
+    "module": "LiteralCase24",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = if false then 42 else 2147483648\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "global-constant-overflow",
+    "module": "LiteralCase25",
+    "source": "module Main where\nimport Prelude\nbad :: Int\nbad = 2147483648\nmain :: Int\nmain = negate bad\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "local-constant-overflow",
+    "module": "LiteralCase26",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = let bad = 2147483648 in negate bad\n",
+    "accepted": true,
+    "expected": -2147483648
+  },
+  {
+    "name": "unreferenced-local-overflow",
+    "module": "LiteralCase27",
+    "source": "module Main where\nimport Prelude\nmain :: Int\nmain = let bad = 2147483648 in 42\n",
+    "accepted": true,
+    "expected": 42
+  },
+  {
+    "name": "minimum-pattern",
+    "module": "LiteralCase28",
+    "source": "module Main where\nimport Prelude\nf :: Int -> Int\nf (-2147483648) = 42\nf _ = 0\nmain :: Int\nmain = f (-2147483648)\n",
+    "accepted": true,
+    "expected": 42
+  },
+  {
+    "name": "overflow-pattern",
+    "module": "LiteralCase29",
+    "source": "module Main where\nimport Prelude\nf :: Int -> Int\nf 2147483648 = 42\nf _ = 0\nmain :: Int\nmain = f 0\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "negative-overflow-pattern",
+    "module": "LiteralCase30",
+    "source": "module Main where\nimport Prelude\nf :: Int -> Int\nf (-2147483649) = 42\nf _ = 0\nmain :: Int\nmain = f 0\n",
+    "accepted": false,
+    "expected": null
+  },
+  {
+    "name": "minimum-pattern-only",
+    "module": "LiteralCase31",
+    "source": "module Main where\nimport Prelude\nf :: Int -> Int\nf (-2147483648) = 42\nf _ = 0\nmain :: Int\nmain = f 0\n",
+    "accepted": true,
+    "expected": 0
+  }
+]

@@ -1,4 +1,5 @@
 use super::{ResolveError, ResolveErrorKind};
+use crate::scope::ScopedName;
 use psrs_ast::{self as ast, ExprKind as AstExprKind};
 use psrs_hir::{
     self as hir, CaseBranchCoverage, Expr, ExprKind, ExternalSymbol, LocalBinder, LocalBinding,
@@ -7,124 +8,30 @@ use psrs_hir::{
 use psrs_span::TextRange;
 use std::collections::{HashMap, HashSet};
 
+mod environment;
+mod module_scope;
+pub(super) use module_scope::value_scope_key;
+mod do_notation;
 mod patterns;
 
-struct QualifiedImport {
-    values: HashMap<String, SymbolId>,
-}
-
-pub(super) struct QualifiedTypeImport {
-    pub(super) types: HashMap<String, TypeReference>,
-}
-
 pub(super) struct Resolver {
+    pub(super) module_scope: crate::scope::Scope,
     pub(super) globals: HashMap<String, SymbolId>,
     pub(super) external_globals: HashMap<String, SymbolId>,
-    pub(super) type_names: HashMap<String, TypeId>,
+    pub(super) type_names: HashMap<ScopedName, TypeId>,
     /// Type IDs introduced by `foreign import data`, including imports. A
     /// reference to one of these is nominal and opaque.
     pub(super) opaque_types: HashSet<TypeId>,
-    pub(super) imported_types: HashMap<String, Vec<TypeReference>>,
-    pub(super) qualified_types: HashMap<String, Vec<QualifiedTypeImport>>,
     pub(super) externals: Vec<ExternalSymbol>,
     pub(super) imports: Vec<hir::Import>,
-    pub(super) fixities: HashMap<String, hir::Fixity>,
-    pub(super) type_fixities: HashMap<String, hir::Fixity>,
-    pub(super) unqualified: HashMap<String, Vec<SymbolId>>,
-    qualified: HashMap<String, Vec<QualifiedImport>>,
     pub(super) export_items: Option<ast::ExportList>,
     scopes: Vec<HashMap<String, LocalBinder>>,
     next_local: u32,
     pub(super) errors: Vec<ResolveError>,
-    reported_conflicts: HashSet<String>,
+    pub(super) warnings: Vec<super::ResolveWarning>,
 }
 
 impl Resolver {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn new(
-        globals: HashMap<String, SymbolId>,
-        external_globals: HashMap<String, SymbolId>,
-        type_names: HashMap<String, TypeId>,
-        externals: Vec<ExternalSymbol>,
-        imports: Vec<hir::Import>,
-        export_items: Option<ast::ExportList>,
-        fixities: Vec<hir::Fixity>,
-        errors: Vec<ResolveError>,
-    ) -> Self {
-        let mut unqualified: HashMap<String, Vec<SymbolId>> = HashMap::new();
-        let mut qualified: HashMap<String, Vec<QualifiedImport>> = HashMap::new();
-        let mut imported_types: HashMap<String, Vec<TypeReference>> = HashMap::new();
-        let mut qualified_types: HashMap<String, Vec<QualifiedTypeImport>> = HashMap::new();
-        for import in &imports {
-            // An import with an `as` alias is qualified-only; without one it
-            // also brings the names into unqualified scope.
-            if import.alias.is_none() {
-                for symbol in &import.symbols {
-                    unqualified
-                        .entry(symbol.local_name.clone())
-                        .or_default()
-                        .push(symbol.symbol);
-                }
-                for imported in &import.types {
-                    imported_types
-                        .entry(imported.name.clone())
-                        .or_default()
-                        .push(imported.reference);
-                }
-            }
-            let qualifier = import
-                .alias
-                .clone()
-                .unwrap_or_else(|| import.module_name.clone());
-            let values = import
-                .symbols
-                .iter()
-                .map(|symbol| (symbol.external_name.clone(), symbol.symbol))
-                .collect();
-            qualified
-                .entry(qualifier.clone())
-                .or_default()
-                .push(QualifiedImport { values });
-            let types = import
-                .types
-                .iter()
-                .map(|imported| (imported.name.clone(), imported.reference))
-                .collect();
-            qualified_types
-                .entry(qualifier)
-                .or_default()
-                .push(QualifiedTypeImport { types });
-        }
-        if !imports.iter().any(|import| import.module_name == "Prim") {
-            for &(name, builtin) in &util::PRIM_TYPES {
-                imported_types
-                    .entry(name.to_owned())
-                    .or_default()
-                    .push(TypeReference::Builtin(builtin));
-            }
-        }
-        let (fixities, type_fixities) = super::operators::merge_fixities(fixities, &imports);
-        Self {
-            globals,
-            external_globals,
-            type_names,
-            opaque_types: HashSet::new(),
-            imported_types,
-            qualified_types,
-            externals,
-            imports,
-            fixities,
-            type_fixities,
-            unqualified,
-            qualified,
-            export_items,
-            scopes: Vec::new(),
-            next_local: 0,
-            errors,
-            reported_conflicts: HashSet::new(),
-        }
-    }
-
     /// Registers a source-declared external (a `foreign import`) in the value
     /// namespace, reporting a duplicate against an existing external.
     pub(super) fn add_external(
@@ -262,6 +169,35 @@ impl Resolver {
                     body: Box::new(body?),
                 }
             }
+            AstExprKind::Do {
+                qualifier,
+                keyword_span,
+                operation,
+                value,
+                continuation,
+            } => {
+                let function = self.sequencing_operation(
+                    qualifier.as_ref(),
+                    keyword_span,
+                    match operation {
+                        ast::DoOperation::Bind => "bind",
+                        ast::DoOperation::Discard => "discard",
+                    },
+                );
+                let value = self.resolve_expr(*value);
+                let continuation = self.resolve_expr(*continuation);
+                ExprKind::Do {
+                    function: Box::new(function?),
+                    value: Box::new(value?),
+                    continuation: Box::new(continuation?),
+                }
+            }
+            AstExprKind::Ado {
+                qualifier,
+                keyword_span,
+                function,
+                arguments,
+            } => self.resolve_ado(qualifier, keyword_span, *function, arguments)?,
             AstExprKind::Let { declarations, body } => self.resolve_let(declarations, *body)?,
             AstExprKind::If {
                 condition,
@@ -387,61 +323,25 @@ impl Resolver {
     }
 
     pub(super) fn lookup_global(&mut self, text: &str, span: TextRange) -> Option<SymbolId> {
-        if let Some((qualifier, member)) = split_qualified(text) {
-            return self.lookup_qualified(text, qualifier, member, span);
-        }
-        if let Some(symbol) = self.globals.get(text) {
+        let key = module_scope::value_scope_key(text);
+        // Raw compiler intrinsics are a target bootstrap boundary, available
+        // only when source scope contributes no declaration of the name.
+        if key.qualifier.is_none()
+            && matches!(
+                self.module_scope.select(&key),
+                crate::scope::Selection::Missing
+            )
+            && let Some(symbol) = self.external_globals.get(text)
+        {
             return Some(*symbol);
         }
-        if let Some(symbols) = self.unqualified.get(text) {
-            let first = symbols[0];
-            if symbols.iter().all(|symbol| *symbol == first) {
-                return Some(first);
-            }
-            self.report_conflict(text.to_string(), span);
-            return None;
+        let selected = self.select_scope(&key, span, ResolveErrorKind::UnknownName)?;
+        match selected.member {
+            hir::ResolvedName::Value(symbol)
+            | hir::ResolvedName::Constructor(symbol)
+            | hir::ResolvedName::ValueOperator(symbol) => Some(symbol),
+            _ => unreachable!("value scope keys select value identities"),
         }
-        if let Some(symbol) = self.external_globals.get(text) {
-            return Some(*symbol);
-        }
-        self.report(ResolveErrorKind::UnknownName, text.to_string(), span);
-        None
-    }
-
-    fn lookup_qualified(
-        &mut self,
-        text: &str,
-        qualifier: &str,
-        member: &str,
-        span: TextRange,
-    ) -> Option<SymbolId> {
-        let Some(candidates) = self.qualified.get(qualifier) else {
-            self.report(ResolveErrorKind::UnknownName, text.to_string(), span);
-            return None;
-        };
-        let mut found: Option<SymbolId> = None;
-        let mut conflict = false;
-        for candidate in candidates {
-            let Some(symbol) = candidate.values.get(member) else {
-                continue;
-            };
-            match found {
-                None => found = Some(*symbol),
-                Some(existing) if existing != *symbol => {
-                    conflict = true;
-                }
-                _ => {}
-            }
-        }
-        if conflict {
-            self.report_conflict(text.to_string(), span);
-            return None;
-        }
-        if let Some(symbol) = found {
-            return Some(symbol);
-        }
-        self.report(ResolveErrorKind::UnknownName, text.to_string(), span);
-        None
     }
 
     pub(super) fn new_local(&mut self, name: String, span: TextRange) -> LocalBinder {
@@ -452,16 +352,6 @@ impl Resolver {
 
     pub(super) fn report(&mut self, kind: ResolveErrorKind, name: String, span: TextRange) {
         self.errors.push(ResolveError::named(kind, name, span));
-    }
-
-    pub(super) fn report_conflict(&mut self, name: String, span: TextRange) {
-        if self.reported_conflicts.insert(name.clone()) {
-            self.errors.push(ResolveError::named(
-                ResolveErrorKind::ScopeConflict,
-                name,
-                span,
-            ));
-        }
     }
 }
 
@@ -477,6 +367,4 @@ fn ast_expr_is_guarded(expression: &ast::Expr) -> bool {
     }
 }
 
-pub(super) use util::{
-    PRIM_TYPES, builtin_type, implicit_prim_class, is_uppercase, prim_type, split_qualified,
-};
+pub(super) use util::{PRIM_TYPES, builtin_type, is_uppercase, split_qualified};

@@ -56,7 +56,10 @@ fn reflectable(checker: &mut Checker, args: &PrimitiveArgs) -> PrimitiveOutcome 
                     detail: "reflected integer is outside the target Int range".into(),
                 };
             };
-            (InferredExprKind::Integer(value), TypeConstructor::Int)
+            (
+                InferredExprKind::Integer(value.into()),
+                TypeConstructor::Int,
+            )
         }
         InferType::Constructor(TypeConstructor::User(id))
             if *id == hir::TypeId::PRIM_BOOLEAN_TRUE || *id == hir::TypeId::PRIM_BOOLEAN_FALSE =>

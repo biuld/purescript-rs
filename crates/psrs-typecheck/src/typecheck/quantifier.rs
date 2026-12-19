@@ -36,7 +36,9 @@ impl Checker {
     /// Synthesis retains the quantified type; the surrounding application,
     /// monomorphic check or explicit type application decides what to consume.
     pub(in crate::typecheck) fn synthesize_scheme_type(&mut self, scheme: &Scheme) -> InferType {
-        let mapping = self.freshen_binders(&scheme.variables, &scheme.variable_kinds);
+        let mut kind_mapping = HashMap::new();
+        let mapping =
+            self.freshen_binders(&scheme.variables, &scheme.variable_kinds, &mut kind_mapping);
         let variables = scheme
             .variables
             .iter()
@@ -52,12 +54,14 @@ impl Checker {
                 arguments: constraint
                     .arguments
                     .iter()
-                    .map(|ty| substitute(ty, &mapping))
+                    .map(|ty| {
+                        self.freshen_foralls_with_kinds(&substitute(ty, &mapping), &kind_mapping)
+                    })
                     .collect(),
                 ..constraint.clone()
             })
             .collect();
-        let ty = self.freshen_foralls(&substitute(&scheme.ty, &mapping));
+        let ty = self.freshen_foralls_with_kinds(&substitute(&scheme.ty, &mapping), &kind_mapping);
         quantify(
             variables,
             visible_flags(&scheme.visible, scheme.variables.len()),
@@ -78,11 +82,17 @@ impl Checker {
     ) -> (Vec<ClassConstraint>, InferType) {
         let flags = visible_flags(&scheme.visible, scheme.variables.len());
         let split = first_visible(&flags, scheme.variables.len());
-        let prefix_map = self.instantiate_type_variables(
+        let mut kind_mapping = HashMap::new();
+        let prefix_map = self.instantiate_type_variables_with_kinds(
             scheme.variables[..split].iter().copied(),
             &scheme.variable_kinds,
+            &mut kind_mapping,
         );
-        let rest_map = self.freshen_binders(&scheme.variables[split..], &scheme.variable_kinds);
+        let rest_map = self.freshen_binders(
+            &scheme.variables[split..],
+            &scheme.variable_kinds,
+            &mut kind_mapping,
+        );
         let mut mapping = prefix_map;
         let rest_ids = rest_map
             .values()
@@ -100,7 +110,8 @@ impl Checker {
             .collect::<Vec<_>>();
         let rest_visible = visible_flags(&flags[split..], rest_variables.len());
         mapping.extend(rest_map);
-        let substituted = self.freshen_foralls(&substitute(&scheme.ty, &mapping));
+        let substituted =
+            self.freshen_foralls_with_kinds(&substitute(&scheme.ty, &mapping), &kind_mapping);
         let constraints = scheme
             .constraints
             .iter()
@@ -108,7 +119,12 @@ impl Checker {
                 arguments: constraint
                     .arguments
                     .iter()
-                    .map(|argument| substitute(argument, &mapping))
+                    .map(|argument| {
+                        self.freshen_foralls_with_kinds(
+                            &substitute(argument, &mapping),
+                            &kind_mapping,
+                        )
+                    })
                     .collect(),
                 ..constraint.clone()
             })
@@ -138,7 +154,7 @@ impl Checker {
                 InferType::ForAll {
                     variables, body, ..
                 } => {
-                    let mapping = self.instantiate_type_variables(variables, &HashMap::new());
+                    let mapping = self.open_type_variables(variables);
                     expression.ty = self.resolve_type(substitute(&body, &mapping));
                 }
                 InferType::Constrained { constraints, body } => {
@@ -238,10 +254,7 @@ impl Checker {
                         };
                         break;
                     }
-                    let mapping = self.instantiate_type_variables(
-                        variables.iter().copied().take(count),
-                        &HashMap::new(),
-                    );
+                    let mapping = self.open_type_variables(variables.iter().copied().take(count));
                     let mut rest = substitute(&body, &mapping);
                     if count < variables.len() {
                         rest = InferType::ForAll {
@@ -276,26 +289,21 @@ impl Checker {
         &mut self,
         variables: &[u32],
         kinds: &HashMap<u32, Kind>,
+        kind_mapping: &mut HashMap<u32, Kind>,
     ) -> HashMap<u32, InferType> {
-        let mut mapping = HashMap::new();
-        let mut kind_mapping = HashMap::new();
+        let mapping = self.instantiate_type_variables_with_kinds(
+            variables.iter().copied(),
+            kinds,
+            kind_mapping,
+        );
         for variable in variables {
-            let InferType::Variable(fresh) = self.fresh() else {
-                unreachable!("fresh inference types are variables")
+            let InferType::Variable(fresh) = mapping[variable] else {
+                unreachable!()
             };
             self.state.rigid.insert(fresh);
-            let kind = kinds
-                .get(variable)
-                .cloned()
-                .or_else(|| self.recorded_kind(*variable));
-            if let Some(kind) = kind {
-                let kind = self.instantiate_kind(kind, &mut kind_mapping);
-                self.record_variable_kind(fresh, kind);
-            }
             if let Some(name) = self.scope.type_variable_names.get(variable).cloned() {
                 self.scope.type_variable_names.insert(fresh, name);
             }
-            mapping.insert(*variable, InferType::Variable(fresh));
         }
         mapping
     }

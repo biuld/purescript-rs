@@ -107,6 +107,14 @@ a Wasm function type; those decisions occur in P8/P9.
 
 ## Boundaries and interfaces
 
+Core's checked instantiation relation retains ordinary type replacements and
+exact row residuals as immutable evidence. A residual owns field labels, field
+type identities and its optional tail; it does not require a matching node in
+the source type arena. Its result must be independent of unrelated arena nodes.
+Temporary quantifier scopes release flexible-variable flags, ordinary
+replacements and row residuals together. A bound row cannot escape its scope
+or constrain a later independent use of the same quantified type.
+
 P6 receives verified THIR and emits verified Core plus external metadata for
 the backend. P7 may simplify Core while preserving this contract. P8 consumes
 Core to produce CC through ANF and closure conversion. The driver retains the

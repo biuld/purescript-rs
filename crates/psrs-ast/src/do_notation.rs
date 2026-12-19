@@ -2,30 +2,37 @@ use super::{Binder, Expr, ExprKind, LowerError, Name};
 use psrs_cst as cst;
 use psrs_span::TextRange;
 
-/// Lowers a `do` block by desugaring its statements to `bind`, `discard`, and
-/// `let`, matching the official PureScript `Sugar.DoNotation` pass.
-///
-/// * `let` declarations become a `let` around the desugared rest.
-/// * `x <- e` becomes `bind e (\x -> rest)`. A non-variable pattern becomes
-///   `bind e (\v -> case v of pattern -> rest)`.
-/// * `e` becomes `discard e (\_ -> rest)`, the `Control.Bind.discard` shape.
-/// * A final value statement is the block's result; a final `bind` or `let`
-///   is rejected.
-///
-/// The names `bind` and `discard` stay unresolved here and resolve from the
-/// enclosing scope, exactly like any other source name.
+/// The source operation at a scoped do step, interpreted only by ordinary
+/// name resolution. P4 subsequently constructs its application.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DoOperation {
+    Bind,
+    Discard,
+}
+
+/// Normalizes lexical binders and let groups without constructing library calls.
 pub(super) fn lower_do(
+    qualifier: Option<cst::DoQualifier>,
     statements: Vec<cst::DoStatement>,
     do_keyword_span: TextRange,
     span: TextRange,
 ) -> Result<Expr, LowerError> {
-    let mut expression = desugar_do(&statements, do_keyword_span, span)?;
-    expression.span = span;
+    let qualifier = qualifier.map(|q| Name {
+        text: q.module.text,
+        span: q.module.span,
+    });
+    let terminal_value = matches!(statements.as_slice(), [cst::DoStatement::Discard(_)]);
+    let mut expression = normalize_do(&statements, &qualifier, do_keyword_span, span)?;
+    // Erasing a no-op block must not retag its user's value as generated syntax.
+    if !terminal_value {
+        expression.span = span;
+    }
     Ok(expression)
 }
 
-fn desugar_do(
+fn normalize_do(
     statements: &[cst::DoStatement],
+    qualifier: &Option<Name>,
     do_keyword_span: TextRange,
     span: TextRange,
 ) -> Result<Expr, LowerError> {
@@ -41,7 +48,12 @@ fn desugar_do(
                     "a `do` block cannot end with a `let` statement",
                 ));
             }
-            let body = desugar_do(rest, do_keyword_span, span)?;
+            for declaration in declarations {
+                if let cst::Declaration::Value(value) = declaration {
+                    check_do_binding_name(&value.name)?;
+                }
+            }
+            let body = normalize_do(rest, qualifier, do_keyword_span, span)?;
             super::local::lower_local_declarations(declarations.clone(), body, span)
         }
         cst::DoStatement::Discard(value) => {
@@ -50,13 +62,18 @@ fn desugar_do(
             }
             let value = super::lower_expr(value.clone())?;
             let value_span = value.span;
-            let body = desugar_do(rest, do_keyword_span, span)?;
+            let body = normalize_do(rest, qualifier, do_keyword_span, span)?;
             let continuation = wildcard_lambda(value_span, body);
-            Ok(application(
-                application(name("discard", do_keyword_span), value, span),
-                continuation,
+            Ok(Expr {
+                kind: ExprKind::Do {
+                    qualifier: qualifier.clone(),
+                    keyword_span: do_keyword_span,
+                    operation: DoOperation::Discard,
+                    value: Box::new(value),
+                    continuation: Box::new(continuation),
+                },
                 span,
-            ))
+            })
         }
         cst::DoStatement::Bind { pattern, value, .. } => {
             if rest.is_empty() {
@@ -66,33 +83,31 @@ fn desugar_do(
                     "a `do` block cannot end with a `<-` statement",
                 ));
             }
+            super::expr::visit_pattern_binders(pattern, &mut check_do_binding_name)?;
             let value = super::lower_expr(value.clone())?;
-            let body = desugar_do(rest, do_keyword_span, span)?;
+            let body = normalize_do(rest, qualifier, do_keyword_span, span)?;
             let continuation = super::expr::lower_pattern_lambda(pattern.clone(), body)?;
-            Ok(application(
-                application(name("bind", do_keyword_span), value, span),
-                continuation,
+            Ok(Expr {
+                kind: ExprKind::Do {
+                    qualifier: qualifier.clone(),
+                    keyword_span: do_keyword_span,
+                    operation: DoOperation::Bind,
+                    value: Box::new(value),
+                    continuation: Box::new(continuation),
+                },
                 span,
-            ))
+            })
         }
     }
 }
 
-/// Lowers an `ado` block using the official PureScript `Sugar.AdoNotation`
-/// desugaring: each statement contributes an argument and a lambda around the
-/// `in` result, then the collected arguments are combined with `map`, `apply`,
-/// and `pure`.
-///
-/// For `ado x <- a; y <- b; in f x y` this produces
-/// `apply (map (\x -> \y -> f x y) a) b`. A `let` statement wraps only the
-/// result; a discarded expression uses a wildcard binder. With no argument
-/// statements the block is `pure` of its result.
-///
-/// As with `do`, `map`, `apply`, and `pure` stay unresolved here and resolve
-/// from the enclosing scope.
+/// Retains independent arguments separately from the normalized result
+/// abstraction. Name resolution and P4 construct the applicative operations.
 pub(super) fn lower_ado(
+    qualifier: Option<cst::DoQualifier>,
     statements: Vec<cst::DoStatement>,
     result: cst::Expr,
+    keyword_span: TextRange,
     span: TextRange,
 ) -> Result<Expr, LowerError> {
     let yield_expr = super::lower_expr(result)?;
@@ -117,49 +132,36 @@ pub(super) fn lower_ado(
             }
         }
     }
-    let mut expression = if arguments.is_empty() {
-        application(name("pure", span), function, span)
-    } else {
-        let mut arguments = arguments.into_iter();
-        let head = arguments
-            .next()
-            .expect("a non-empty ado argument list has a head");
-        let mut expression =
-            application(application(name("map", span), function, span), head, span);
-        for argument in arguments {
-            expression = application(
-                application(name("apply", span), expression, span),
-                argument,
-                span,
-            );
-        }
-        expression
-    };
-    expression.span = span;
-    Ok(expression)
-}
-
-fn name(text: &str, span: TextRange) -> Expr {
-    Expr {
-        kind: ExprKind::Name(Name {
-            text: text.to_string(),
-            span,
-        }),
+    Ok(Expr {
+        kind: ExprKind::Ado {
+            qualifier: qualifier.map(|q| Name {
+                text: q.module.text,
+                span: q.module.span,
+            }),
+            keyword_span,
+            function: Box::new(function),
+            arguments,
+        },
         span,
-    }
-}
-
-fn application(function: Expr, argument: Expr, span: TextRange) -> Expr {
-    Expr {
-        kind: ExprKind::Application(Box::new(function), Box::new(argument)),
-        span,
-    }
+    })
 }
 
 fn wildcard_lambda(span: TextRange, body: Expr) -> Expr {
     let binder = Binder {
-        name: format!("__psrs_do_wildcard_{}", span.start),
+        name: format!("$psrs_do_wildcard_{}", span.start),
         span,
     };
     super::lower_lambda(binder, body)
+}
+
+fn check_do_binding_name(name: &cst::CstName) -> Result<(), LowerError> {
+    if matches!(name.text.as_str(), "bind" | "discard") {
+        Err(LowerError::coded(
+            name.span,
+            "CannotUseBindWithDo",
+            "a do binding cannot be named bind or discard",
+        ))
+    } else {
+        Ok(())
+    }
 }

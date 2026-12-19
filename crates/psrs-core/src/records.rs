@@ -61,6 +61,18 @@ impl Module {
         Some(fields)
     }
 
+    /// The fields observable by label projection. Logical row occurrences
+    /// remain in `record_fields`; projection exposes the first occurrence of
+    /// each label, in canonical label order. Storage consumers use this view
+    /// only after checked row relations have preserved the full logical type.
+    pub fn record_projection_fields(&self, id: TypeId) -> Option<Vec<(String, TypeId)>> {
+        let mut fields = self.record_fields(id)?;
+        // record_fields uses a stable label sort, so dedup keeps the first
+        // occurrence's checked type instead of replacing it with a later one.
+        fields.dedup_by(|left, right| left.0 == right.0);
+        Some(fields)
+    }
+
     /// The type of one field of a record type, or `None` when `id` is not a
     /// record type or the label is absent.
     pub fn record_field(&self, id: TypeId, label: &str) -> Option<TypeId> {

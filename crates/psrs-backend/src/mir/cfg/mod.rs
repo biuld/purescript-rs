@@ -342,15 +342,32 @@ fn dominators_with(
         .map(|block| (block.id, block))
         .collect::<HashMap<_, _>>();
     let mut reachable = HashSet::new();
-    let mut pending = vec![entry];
-    while let Some(id) = pending.pop() {
-        if Some(id) == stop || !reachable.insert(id) {
+    let mut order = Vec::new();
+    let mut pending = vec![(entry, false)];
+    while let Some((id, expanded)) = pending.pop() {
+        if Some(id) == stop {
             continue;
         }
+        if expanded {
+            order.push(id);
+            continue;
+        }
+        if !reachable.insert(id) {
+            continue;
+        }
+        pending.push((id, true));
         if let Some(terminator) = blocks.get(&id).and_then(|block| block.terminator.as_ref()) {
-            pending.extend(edge_successors(id, terminator));
+            pending.extend(
+                edge_successors(id, terminator)
+                    .into_iter()
+                    .rev()
+                    .map(|successor| (successor, false)),
+            );
         }
     }
+    // Reverse postorder visits an acyclic predecessor before its successors;
+    // loop backedges still converge through the same full intersection rule.
+    order.reverse();
     let all = reachable.iter().copied().collect::<HashSet<_>>();
     let mut predecessors = reachable
         .iter()
@@ -382,18 +399,14 @@ fn dominators_with(
         .collect::<HashMap<_, _>>();
     loop {
         let mut changed = false;
-        for id in reachable.iter().copied().filter(|id| *id != entry) {
-            let mut next = all.clone();
-            if let Some(preds) = predecessors.get(&id) {
-                if preds.is_empty() {
-                    next.clear();
-                } else {
-                    for pred in preds {
-                        if let Some(pred_dominators) = dominators.get(pred) {
-                            next.retain(|candidate| pred_dominators.contains(candidate));
-                        }
-                    }
-                }
+        for id in order.iter().copied().filter(|id| *id != entry) {
+            let mut incoming = predecessors[&id].iter();
+            let mut next = incoming
+                .next()
+                .map(|pred| dominators[pred].clone())
+                .unwrap_or_default();
+            for pred in incoming {
+                next.retain(|candidate| dominators[pred].contains(candidate));
             }
             next.insert(id);
             if dominators.get(&id) != Some(&next) {
