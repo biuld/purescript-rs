@@ -9,6 +9,7 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClosedKinds {
     parameters: Vec<u32>,
+    parameter_kinds: Vec<Option<Kind>>,
     kinds: Vec<Kind>,
 }
 
@@ -21,6 +22,7 @@ impl KindState {
             parameters: HashMap::new(),
             bound: HashMap::new(),
             allow_parameters: true,
+            binder_kinds: Vec::new(),
             resolve: |id, bound: &HashMap<u32, Kind>| {
                 self.resolve_head_with(Kind::Variable(id), |variable| bound.contains_key(&variable))
             },
@@ -34,6 +36,23 @@ impl KindState {
             .iter()
             .map(|kind| renamer.rename(kind.clone()))
             .collect();
+        // Solver-cell metadata lives outside the lexical scopes in `kinds`.
+        // Closing a sort can discover parameters used only in that sort.
+        let mut sorts = HashMap::new();
+        loop {
+            let next = renamer
+                .parameters
+                .iter()
+                .filter(|(source, _)| !sorts.contains_key(*source))
+                .min_by_key(|(_, template)| match template {
+                    Kind::Variable(id) => *id,
+                    _ => unreachable!("template parameters are variables"),
+                })
+                .map(|(source, _)| *source);
+            let Some(source) = next else { break };
+            let sort = self.variable_kind(source).map(|kind| renamer.rename(kind));
+            sorts.insert(source, sort);
+        }
         let mut parameters = renamer
             .parameters
             .values()
@@ -43,7 +62,30 @@ impl KindState {
             })
             .collect::<Vec<_>>();
         parameters.sort_unstable();
-        ClosedKinds { parameters, kinds }
+        let mut parameter_sorts = renamer
+            .parameters
+            .iter()
+            .map(|(source, template)| {
+                let Kind::Variable(id) = template else {
+                    unreachable!()
+                };
+                (
+                    *id,
+                    sorts
+                        .remove(source)
+                        .expect("every parameter sort considered"),
+                )
+            })
+            .collect::<HashMap<_, _>>();
+        let parameter_kinds = parameters
+            .iter()
+            .map(|id| parameter_sorts.remove(id).unwrap())
+            .collect();
+        ClosedKinds {
+            parameters,
+            parameter_kinds,
+            kinds,
+        }
     }
 
     /// Opens one fresh instance of a closed set. All sharing is local to this
@@ -58,6 +100,7 @@ impl KindState {
             parameters,
             bound: HashMap::new(),
             allow_parameters: false,
+            binder_kinds: Vec::new(),
             resolve: |id, _: &HashMap<u32, Kind>| Kind::Variable(id),
             allocate: |rigid| {
                 let kind = self.fresh();
@@ -67,12 +110,25 @@ impl KindState {
                 kind
             },
         };
-        closed
+        let kinds = closed
             .kinds
             .iter()
             .cloned()
             .map(|kind| renamer.rename(kind))
-            .collect()
+            .collect();
+        let mut metadata = Vec::new();
+        for (id, sort) in closed.parameters.iter().zip(&closed.parameter_kinds) {
+            if let Some(sort) = sort {
+                let Kind::Variable(fresh) = renamer.parameters[id] else {
+                    unreachable!()
+                };
+                metadata.push((fresh, renamer.rename(sort.clone())));
+            }
+        }
+        metadata.append(&mut renamer.binder_kinds);
+        drop(renamer);
+        self.install_variable_kinds(metadata);
+        kinds
     }
 }
 
@@ -80,6 +136,7 @@ struct Renamer<F, R> {
     parameters: HashMap<u32, Kind>,
     bound: HashMap<u32, Kind>,
     allow_parameters: bool,
+    binder_kinds: Vec<(u32, Kind)>,
     allocate: F,
     resolve: R,
 }
@@ -103,11 +160,18 @@ impl<F: FnMut(bool) -> Kind, R: FnMut(u32, &HashMap<u32, Kind>) -> Kind> Renamer
                 self.parameters.insert(id, kind.clone());
                 kind
             }
-            Kind::ForAll { variable, body } => {
+            Kind::ForAll {
+                variable,
+                visible,
+                kind,
+                body,
+            } => {
+                let kind = self.rename(*kind);
                 let fresh = (self.allocate)(true);
                 let Kind::Variable(id) = fresh else {
                     unreachable!("kind allocation produces a variable")
                 };
+                self.binder_kinds.push((id, kind.clone()));
                 let previous = self.bound.insert(variable, fresh);
                 let body = self.rename(*body);
                 match previous {
@@ -120,10 +184,23 @@ impl<F: FnMut(bool) -> Kind, R: FnMut(u32, &HashMap<u32, Kind>) -> Kind> Renamer
                 }
                 Kind::ForAll {
                     variable: id,
+                    visible,
+                    kind: Box::new(kind),
                     body: Box::new(body),
                 }
             }
             Kind::App(head, argument) => Kind::app(self.rename(*head), self.rename(*argument)),
+            Kind::KindApplication(head, argument) => Kind::KindApplication(
+                Box::new(self.rename(*head)),
+                Box::new(self.rename(*argument)),
+            ),
+            Kind::Constrained { constraints, body } => Kind::Constrained {
+                constraints: constraints
+                    .into_iter()
+                    .map(|constraint| constraint.map_arguments(|argument| self.rename(argument)))
+                    .collect(),
+                body: Box::new(self.rename(*body)),
+            },
             Kind::Function(parameter, result) => Kind::Function(
                 Box::new(self.rename(*parameter)),
                 Box::new(self.rename(*result)),
@@ -184,6 +261,8 @@ mod tests {
             solved,
             Kind::ForAll {
                 variable: 17,
+                visible: false,
+                kind: Box::new(crate::type_kind()),
                 body: Box::new(Kind::Variable(17)),
             },
             Kind::Variable(17),
@@ -192,7 +271,7 @@ mod tests {
         let reserved = consumer.fresh();
         let opened = consumer.instantiate_closed_kinds(&closed);
         assert_eq!(opened[0], Kind::Builtin(BuiltinType::Type));
-        let Kind::ForAll { variable, body } = &opened[1] else {
+        let Kind::ForAll { variable, body, .. } = &opened[1] else {
             panic!("explicit forall retained")
         };
         assert_eq!(**body, Kind::Variable(*variable));
@@ -212,6 +291,8 @@ mod tests {
         };
         let quantified = Kind::ForAll {
             variable: bound,
+            visible: false,
+            kind: Box::new(crate::type_kind()),
             body: Box::new(Kind::Variable(bound)),
         };
         producer
@@ -229,7 +310,7 @@ mod tests {
         let mut consumer = KindState::default();
         let opened = consumer.instantiate_closed_kinds(&closed);
         for kind in &opened[..2] {
-            let Kind::ForAll { variable, body } = kind else {
+            let Kind::ForAll { variable, body, .. } = kind else {
                 panic!("quantifier retained")
             };
             assert_eq!(**body, Kind::Variable(*variable));
@@ -249,18 +330,22 @@ mod tests {
             .unwrap();
         let kind = Kind::ForAll {
             variable: bound,
+            visible: false,
+            kind: Box::new(crate::type_kind()),
             body: Box::new(free.clone()),
         };
         assert_eq!(
             producer.resolve(kind.clone()),
             Kind::ForAll {
                 variable: bound,
+                visible: false,
+                kind: Box::new(crate::type_kind()),
                 body: Box::new(Kind::Variable(bound))
             }
         );
         let closed = producer.close_kinds(&[kind, free]);
         let opened = KindState::default().instantiate_closed_kinds(&closed);
-        let Kind::ForAll { variable, body } = &opened[0] else {
+        let Kind::ForAll { variable, body, .. } = &opened[0] else {
             panic!("quantifier retained")
         };
         assert_eq!(**body, Kind::Variable(*variable));

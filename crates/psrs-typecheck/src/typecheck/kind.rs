@@ -39,7 +39,7 @@ pub(in crate::typecheck) enum CoercionKinds {
 impl Checker {
     /// Allocates a fresh kind variable from the one kind solver.
     pub(in crate::typecheck) fn fresh_kind(&mut self) -> Kind {
-        self.state.kinds.fresh()
+        self.state.kinds.fresh_with_kind(psrs_kind::type_kind())
     }
 
     /// The kind recorded for an inference type variable. A variable that has no
@@ -84,14 +84,12 @@ impl Checker {
     ) -> Kind {
         let state = &mut self.state.kinds;
         let mut scope = KindScope::with_bindings(state, bound.clone());
-        match psrs_kind::denote_kind(ty, &mut scope) {
-            Some(kind) => kind,
-            None => {
-                self.state.errors.push(TypeCheckError::new(
-                    TypeCheckErrorKind::UnsupportedType,
-                    ty.span,
-                    "type operator chain reached type checking before P4",
-                ));
+        match psrs_kind::denote_kind(ty, &mut scope, &self.env.checked_kinds) {
+            Ok(kind) => kind,
+            Err(error) => {
+                self.state
+                    .errors
+                    .push(TypeCheckError::from_kind_denotation(error));
                 self.fresh_kind()
             }
         }
@@ -108,11 +106,12 @@ impl Checker {
         &mut self,
         id: hir::TypeId,
         arity: usize,
+        span: TextRange,
     ) -> Vec<Kind> {
         let Some(scheme) = self.env.checked_kinds.kind_scheme(id).cloned() else {
             return (0..arity).map(|_| self.fresh_kind()).collect();
         };
-        let kind = self.instantiate_kind_scheme(&scheme);
+        let kind = self.instantiate_kind_scheme(&scheme, span);
         let mut arguments = Vec::with_capacity(arity);
         let mut current = kind;
         while let Kind::Function(argument, result) = current {
@@ -126,16 +125,24 @@ impl Checker {
         arguments
     }
 
-    /// Instantiates a polymorphic kind: one fresh kind variable per quantified
-    /// variable, substituted into the scheme's kind. This is
-    /// [`psrs_kind::substitute`] over a mapping the one solver allocates.
-    pub(in crate::typecheck) fn instantiate_kind_scheme(&mut self, scheme: &KindScheme) -> Kind {
-        let mapping = scheme
-            .variables
-            .iter()
-            .map(|variable| (*variable, self.fresh_kind()))
-            .collect::<HashMap<_, _>>();
-        psrs_kind::substitute(&scheme.kind, &mapping)
+    /// Imports a checked kind through the kind owner's lexical closure. Raw
+    /// producer ids must never be read as cells in this consumer's solver.
+    pub(in crate::typecheck) fn instantiate_kind_scheme(
+        &mut self,
+        scheme: &KindScheme,
+        span: TextRange,
+    ) -> Kind {
+        match self.state.kinds.instantiate_scheme(scheme) {
+            Ok(instance) => instance.kind,
+            Err(psrs_kind::UnquantifiedKindVariable(variable)) => {
+                self.state.errors.push(TypeCheckError::new(
+                    TypeCheckErrorKind::InvalidHir,
+                    span,
+                    format!("checked kind scheme lacks quantification for variable {variable}"),
+                ));
+                self.fresh_kind()
+            }
+        }
     }
 
     /// Instantiates a leading quantified kind with fresh kind variables.
@@ -151,7 +158,7 @@ impl Checker {
     ) -> Kind {
         loop {
             kind = self.state.kinds.resolve(kind);
-            let Kind::ForAll { variable, body } = kind else {
+            let Kind::ForAll { variable, body, .. } = kind else {
                 return kind;
             };
             let fresh = self.fresh_kind();
@@ -205,7 +212,7 @@ impl Checker {
         let ty = self.resolve_type(ty.clone());
         Some(match ty {
             InferType::Variable(variable) => self.kind_of_variable(variable),
-            InferType::Constructor(constructor) => self.kind_of_constructor(&constructor)?,
+            InferType::Constructor(constructor) => self.kind_of_constructor(&constructor, span)?,
             InferType::Application(function, argument) => {
                 // Applying a type constructor consumes an argument and produces a
                 // result, so the head's kind is an arrow. A head whose kind is
@@ -256,14 +263,18 @@ impl Checker {
         })
     }
 
-    fn kind_of_constructor(&mut self, constructor: &TypeConstructor) -> Option<Kind> {
+    fn kind_of_constructor(
+        &mut self,
+        constructor: &TypeConstructor,
+        span: TextRange,
+    ) -> Option<Kind> {
         // A user constructor's kind is the scheme its declaring module checked,
         // never one rebuilt from surface syntax.
         let TypeConstructor::User(id) = constructor else {
             return Some(psrs_kind::primitive_kind(primitive_builtin(constructor)));
         };
         let scheme = self.env.checked_kinds.kind_scheme(*id)?.clone();
-        Some(self.instantiate_kind_scheme(&scheme))
+        Some(self.instantiate_kind_scheme(&scheme, span))
     }
 
     /// Solves a kind equation through the one kind substitution, reporting
@@ -308,11 +319,14 @@ impl Checker {
     }
 
     fn report_kind_error(&mut self, error: &psrs_kind::KindError) {
-        self.state.errors.push(TypeCheckError::new(
-            TypeCheckErrorKind::KindsDoNotUnify,
-            error.span,
-            error.message,
-        ));
+        let kind = if error.code == KINDS_DO_NOT_UNIFY {
+            TypeCheckErrorKind::KindsDoNotUnify
+        } else {
+            TypeCheckErrorKind::KindSolver(*error)
+        };
+        self.state
+            .errors
+            .push(TypeCheckError::new(kind, error.span, error.message));
     }
 }
 

@@ -1,0 +1,58 @@
+[
+  {
+    "name": "data-capture",
+    "source": "module Main where\nimport Prelude\ndata D f = D (forall (k :: Type) (a :: k). f a)\nmain = 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "synonym-capture",
+    "source": "module Main where\nimport Prelude\ntype D f = forall (k :: Type) (a :: k). f a\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "VisibleQuantificationCheckFailureInType"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "data-flexible",
+    "source": "module Main where\nimport Prelude\ndata D f = D (forall a. f a)\nmain = 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "synonym-flexible",
+    "source": "module Main where\nimport Prelude\ntype D f = forall a. f a\nmain = 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "data-polymorphic",
+    "source": "module Main where\nimport Prelude\ndata D (f :: forall k. k -> Type) = D (forall (k :: Type) (a :: k). f a)\nmain = 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "synonym-polymorphic",
+    "source": "module Main where\nimport Prelude\ntype D (f :: forall k. k -> Type) = forall (k :: Type) (a :: k). f a\nmain = 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  }
+]

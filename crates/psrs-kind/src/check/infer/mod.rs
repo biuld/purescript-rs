@@ -1,11 +1,16 @@
 use super::*;
+
+#[cfg(test)]
+mod tests;
 use crate::kind::{flatten_spine, type_kind};
 use crate::solve::substitute;
 
 mod binding_group;
 mod closed_type;
+mod instantiate;
 mod pattern_annotations;
 mod quantify;
+mod refine;
 mod type_kind;
 
 impl Checker<'_> {
@@ -18,39 +23,68 @@ impl Checker<'_> {
     /// no variable left, so it is published as the kind the definition inferred
     /// rather than as something to generalize. Generalizing it instead would lose
     /// the occurs check, which is what rejects `data Branch m = Branch (m Branch)`.
-    pub(super) fn checked_schemes(&self) -> HashMap<TypeId, KindScheme> {
-        self.schemes
-            .iter()
-            .map(|(id, scheme)| {
-                let kind = self.state.resolve(scheme.kind.clone());
-                let mut variables = scheme.variables.clone();
-                let mut free = Vec::new();
-                collect_kind_variables(&kind, &mut free);
-                free.sort_unstable();
-                free.dedup();
-                for variable in free {
-                    if !variables.contains(&variable) {
-                        variables.push(variable);
-                    }
+    pub(super) fn checked_schemes(&mut self) -> HashMap<TypeId, KindScheme> {
+        let mut checked = HashMap::new();
+        for (id, scheme) in self.schemes.clone() {
+            let kind = self.state.resolve(scheme.kind.clone());
+            let mut variables = scheme.variables.clone();
+            let mut free = Vec::new();
+            collect_kind_variables(&kind, &mut free);
+            free.sort_unstable();
+            free.dedup();
+            for variable in free {
+                if !variables.contains(&variable) {
+                    variables.push(variable);
                 }
-                let binders = scheme
+            }
+            let mut binders = Vec::new();
+            let mut missing = false;
+            for variable in &variables {
+                if scheme
                     .binders
                     .iter()
-                    .map(|binder| KindBinder {
-                        variable: binder.variable,
-                        kind: self.state.resolve(binder.kind.clone()),
-                    })
-                    .collect();
-                (
-                    *id,
+                    .any(|binder| binder.variable == *variable)
+                {
+                    continue;
+                }
+                if let Some(sort) = self.state.variable_kind(*variable) {
+                    binders.push(KindBinder {
+                        variable: *variable,
+                        kind: sort,
+                    });
+                } else {
+                    let span = self
+                        .modules
+                        .iter()
+                        .flat_map(|module| &module.types)
+                        .find(|declaration| declaration.id == id)
+                        .map(|declaration| declaration.span)
+                        .unwrap_or_else(|| TextRange::new(0, 0));
+                    self.report_about(
+                        id,
+                        "InvalidHir",
+                        span,
+                        "inferred kind parameter has no recorded kind",
+                    );
+                    missing = true;
+                }
+            }
+            binders.extend(scheme.binders.iter().map(|binder| KindBinder {
+                variable: binder.variable,
+                kind: self.state.resolve(binder.kind.clone()),
+            }));
+            if !missing {
+                checked.insert(
+                    id,
                     KindScheme {
                         variables,
                         kind,
                         binders,
                     },
-                )
-            })
-            .collect()
+                );
+            }
+        }
+        checked
     }
 
     // ----- Scheme construction ----------------------------------------
@@ -67,28 +101,18 @@ impl Checker<'_> {
     /// run so one missing interface produces one diagnostic.
     fn instantiate_named(&mut self, id: TypeId, span: TextRange) -> Kind {
         match self.schemes.get(&id).cloned() {
+            Some(scheme) if !self.declaring.contains_key(&id) => {
+                self.instantiate_imported_scheme(&scheme, span)
+            }
             Some(scheme) if !scheme.variables.is_empty() => {
-                let mut mapping = HashMap::new();
-                for variable in &scheme.variables {
-                    // A binder that does not occur in the kind is the sort of
-                    // another binder. Allocating it must not look like an
-                    // unknown left in the type: official quantification only
-                    // sees unknowns that the elaborated type still contains.
-                    let fresh = if crate::solve::occurs(*variable, &scheme.kind) {
-                        self.fresh_closed_unknown()
-                    } else {
-                        self.fresh()
-                    };
-                    mapping.insert(*variable, fresh);
-                }
-                substitute(&scheme.kind, &mapping)
+                self.instantiate_declared_scheme(&scheme, span)
             }
             // An inferred scheme's parameter kinds are still flexible. A use
             // outside this binding group instantiates them, so one field cannot
             // solve another declaration's parameter. Uses inside the group keep
             // the shared kind: that is what solves `A` from `B`, and what the
             // occurs check reads.
-            Some(scheme) if self.in_closed_type && !self.same_kind_group(id) => {
+            Some(scheme) if self.current_type.is_some() && !self.same_kind_group(id) => {
                 self.instantiate_inferred(&scheme)
             }
             Some(scheme) => scheme.kind,
@@ -141,7 +165,6 @@ impl Checker<'_> {
                             Some(annotation) => self.denote_annotation(annotation, &mut scope),
                             None => self.fresh(),
                         };
-                        scope.insert(parameter.name.clone(), kind.clone());
                         parameters.push(kind);
                     }
                     let result = match declaration.kind {
@@ -175,9 +198,8 @@ impl Checker<'_> {
         id: hir::TypeId,
         signature: &hir::Type,
     ) -> (Vec<u32>, Kind, Vec<KindBinder>) {
-        // The whole signature is walked for an unsaturated synonym once, so the
-        // binders below read their annotations through `denote` alone.
-        self.check_annotation_saturation(signature);
+        // Each denotation normalizes its complete annotation and checks the
+        // surviving synonym applications through the shared owner.
         let mut variables = Vec::new();
         let mut scope = HashMap::new();
         let mut body = signature;
@@ -191,7 +213,7 @@ impl Checker<'_> {
                     let kind = self.denote(annotation, &mut scope);
                     scope.insert(binder.name.clone(), kind);
                 }
-                let Kind::Variable(id) = self.fresh() else {
+                let Kind::Variable(id) = self.state.fresh() else {
                     unreachable!("a fresh kind is a variable")
                 };
                 self.state.make_rigid(id);
@@ -205,25 +227,35 @@ impl Checker<'_> {
         // separate implicit-before-explicit order, with each binder's sort,
         // and it is what rejects an ill-scoped generalization.
         let binders = self.signature_binders(id, signature, &variables);
+        self.state.install_variable_kinds(
+            binders
+                .iter()
+                .filter(|binder| self.state.variable_kind(binder.variable).is_none())
+                .map(|binder| (binder.variable, binder.kind.clone()))
+                .collect(),
+        );
         (variables, kind, binders)
     }
 
     // ----- Definition checking -----------------------------------------
 
     pub(super) fn check_definitions(&mut self) {
-        for module in self.modules {
-            self.current = module.id;
-            self.check_declared_types(module);
-        }
+        self.check_declared_types();
         // A declaration's scheme quantifies the unknowns its own definition
         // left free. Value signatures, instance heads, and expression
         // annotations instantiate that scheme, so one use cannot solve
         // another use's copy of the same parameter.
+        let rejected = self.refine_kind_templates();
         let generalized = self.checked_schemes();
         self.schemes = generalized;
         for module in self.modules {
             self.current = module.id;
             self.check_uses(module);
+        }
+        // Missing-head recovery can allocate provisional cells while checking
+        // uses. It cannot republish a declaration whose sort check failed.
+        for id in rejected {
+            self.schemes.remove(&id);
         }
     }
 
@@ -269,21 +301,25 @@ impl Checker<'_> {
         self.check_local_type_annotations(module);
     }
 
-    fn check_declared_types(&mut self, module: &hir::Module) {
-        let (groups, order) = binding_group::order(module);
+    fn check_declared_types(&mut self) {
+        let (groups, order) = binding_group::order(self.modules);
         self.kind_group = groups;
-        let position: HashMap<TypeId, usize> = module
-            .types
+        let position = self
+            .modules
             .iter()
-            .enumerate()
-            .map(|(index, declaration)| (declaration.id, index))
-            .collect();
+            .flat_map(|module| {
+                module
+                    .types
+                    .iter()
+                    .map(move |declaration| (declaration.id, (module.id, declaration)))
+            })
+            .collect::<HashMap<_, _>>();
         for id in order {
-            let Some(&index) = position.get(&id) else {
+            let Some(&(module, declaration)) = position.get(&id) else {
                 continue;
             };
+            self.current = module;
             self.current_type = Some(id);
-            let declaration = &module.types[index];
             let Some(scheme) = self.schemes.get(&declaration.id).cloned() else {
                 continue;
             };
@@ -292,9 +328,17 @@ impl Checker<'_> {
             for kind in &parameters {
                 collect_kind_variables(kind, &mut self.guarded_kinds);
             }
-            let mut scope = HashMap::new();
+            let mut scope = self.declaration_kind_scope(declaration, &scheme);
             for (parameter, kind) in declaration.parameters.iter().zip(parameters) {
-                scope.insert(parameter.name.clone(), kind);
+                scope.insert(parameter.name.clone(), self.source_binding(kind, true));
+            }
+            if let Some(signature) = &declaration.declared_kind {
+                self.check_kind_annotation_sort(signature, &mut HashMap::new());
+            }
+            for parameter in &declaration.parameters {
+                if let Some(annotation) = &parameter.kind {
+                    self.check_kind_annotation_sort(annotation, &mut scope);
+                }
             }
             match declaration.kind {
                 TypeDeclarationKind::Data | TypeDeclarationKind::Newtype => {
@@ -313,7 +357,7 @@ impl Checker<'_> {
                         self.in_synonym = false;
                         self.unify(kind, result, body.span);
                         self.report_closed_unknowns(body.span);
-                        self.report_visible_type_quantification(body.span);
+                        self.report_visible_type_quantification(body.span, &scope);
                     }
                 }
                 TypeDeclarationKind::Class => {
@@ -402,27 +446,7 @@ impl Checker<'_> {
 }
 
 pub(super) fn collect_kind_variables(kind: &Kind, out: &mut Vec<u32>) {
-    fn walk(kind: &Kind, bound: &mut Vec<u32>, out: &mut Vec<u32>) {
-        match kind {
-            Kind::Variable(variable) if !bound.contains(variable) => out.push(*variable),
-            Kind::Variable(_) => {}
-            Kind::App(function, argument) | Kind::Function(function, argument) => {
-                walk(function, bound, out);
-                walk(argument, bound, out);
-            }
-            Kind::RowExtend { field, tail, .. } => {
-                walk(field, bound, out);
-                walk(tail, bound, out);
-            }
-            Kind::ForAll { variable, body } => {
-                bound.push(*variable);
-                walk(body, bound, out);
-                bound.pop();
-            }
-            Kind::Builtin(_) | Kind::Named(_) | Kind::RowEmpty | Kind::TypeVariable(_) => {}
-        }
-    }
-    walk(kind, &mut Vec::new(), out);
+    crate::visit_free_variables(kind, |id| out.push(id));
 }
 
 fn strip_function(kind: &Kind, arguments: usize) -> (Vec<Kind>, Kind) {

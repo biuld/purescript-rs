@@ -1,4 +1,4 @@
-use crate::denote::{KindScope, denote_kind};
+use crate::denote::{KindScope, denote_kind_with_synonyms};
 use crate::kind::{
     CheckedKindEnv, Kind, KindBinder, KindDiagnostic, KindScheme, collect_type_ids,
     constraint_kind, detect_cycle, type_kind,
@@ -8,9 +8,12 @@ use psrs_hir::{self as hir, ModuleId, Role, TypeDeclarationKind, TypeId, TypeKin
 use psrs_span::TextRange;
 use std::collections::HashMap;
 
+mod declaration_scope;
 mod infer;
 mod roles;
+mod source_scope;
 pub(crate) mod synonyms;
+use source_scope::TypeScope;
 
 /// Official `errorCode`s this pass reports.
 pub const KINDS_DO_NOT_UNIFY: &str = "KindsDoNotUnify";
@@ -61,10 +64,10 @@ pub const VISIBLE_QUANTIFICATION_CHECK_FAILURE_IN_TYPE: &str =
 pub fn check_program(modules: &[hir::Module]) -> (CheckedKindEnv, Vec<KindDiagnostic>) {
     let mut checker = Checker::for_program(modules);
     checker.run();
-    let mut diagnostics = std::mem::take(&mut checker.errors);
     let (roles, role_diagnostics) = roles::infer_roles_fixed_point(modules);
-    diagnostics.extend(role_diagnostics);
     let environment = checker.checked_environment(roles);
+    let mut diagnostics = std::mem::take(&mut checker.errors);
+    diagnostics.extend(role_diagnostics);
     (environment, diagnostics)
 }
 
@@ -168,6 +171,20 @@ impl<'a> Checker<'a> {
     }
 
     fn run(&mut self) {
+        for module in self.modules {
+            for declaration in &module.types {
+                if declaration.kind == TypeDeclarationKind::TypeSynonym
+                    && declaration.body.is_none()
+                {
+                    self.report_about(
+                        declaration.id,
+                        "InvalidHir",
+                        declaration.span,
+                        "type synonym declaration has no body",
+                    );
+                }
+            }
+        }
         self.check_defined_variables();
         self.check_cycles();
         self.build_schemes();
@@ -175,7 +192,7 @@ impl<'a> Checker<'a> {
     }
 
     fn fresh(&mut self) -> Kind {
-        self.state.fresh()
+        self.state.fresh_with_kind(type_kind())
     }
 
     /// Solves a kind equation through the one solver and reports its failure.
@@ -205,7 +222,7 @@ impl<'a> Checker<'a> {
             .push(KindDiagnostic::new(origin, code, span, message));
     }
 
-    fn checked_environment(&self, roles: HashMap<TypeId, Vec<Role>>) -> CheckedKindEnv {
+    fn checked_environment(&mut self, roles: HashMap<TypeId, Vec<Role>>) -> CheckedKindEnv {
         let mut declaring_module = self.declaring.clone();
         for (_, declaration) in psrs_hir::primitive_type_declarations() {
             declaring_module.insert(declaration.id, ModuleId::INTRINSICS);
@@ -222,25 +239,20 @@ impl<'a> Checker<'a> {
 
     /// Reads a kind annotation, rejecting an unsaturated synonym in it first.
     fn denote_annotation(&mut self, ty: &hir::Type, scope: &mut HashMap<String, Kind>) -> Kind {
-        self.check_annotation_saturation(ty);
         self.denote(ty, scope)
     }
 
     /// Reads a type expression as a kind, allocating through the one solver.
     ///
-    /// This is [`denote_kind`] with the bindings a caller has accumulated as a
+    /// This is [`crate::denote_kind`] with the bindings a caller has accumulated as a
     /// plain map, so the surrounding checker does not have to lend out its
     /// solver while it is already borrowed.
     fn denote(&mut self, ty: &hir::Type, scope: &mut HashMap<String, Kind>) -> Kind {
         let mut kind_scope = KindScope::with_bindings(&mut self.state, std::mem::take(scope));
-        let kind = denote_kind(ty, &mut kind_scope);
+        let kind = denote_kind_with_synonyms(ty, &mut kind_scope, &self.synonyms);
         *scope = kind_scope.into_bindings();
-        kind.unwrap_or_else(|| {
-            self.report(
-                UNLOWERED_TYPE_OPERATOR,
-                ty.span,
-                "type operator chain reached kind denotation before P4",
-            );
+        kind.unwrap_or_else(|error| {
+            self.report(error.code, error.span, error.message);
             self.fresh()
         })
     }
@@ -260,12 +272,22 @@ impl<'a> Checker<'a> {
                     self.check_references(signature, &mut bound);
                     bound.clear();
                 }
+                bound.extend(
+                    declaration_scope::scoped_parameters(declaration)
+                        .iter()
+                        .map(|parameter| parameter.name.clone()),
+                );
                 for parameter in &declaration.parameters {
                     if let Some(annotation) = &parameter.kind {
                         self.check_references(annotation, &mut bound);
                     }
-                    bound.push(parameter.name.clone());
                 }
+                bound.extend(
+                    declaration
+                        .parameters
+                        .iter()
+                        .map(|parameter| parameter.name.clone()),
+                );
                 match declaration.kind {
                     TypeDeclarationKind::Data | TypeDeclarationKind::Newtype => {
                         for constructor in &declaration.constructors {

@@ -43,7 +43,9 @@ impl Checker {
         ) {
             return false;
         }
-        let Kind::Function(parameter_kind, rest) = self.instantiate_kind_scheme(&kind) else {
+        let Kind::Function(parameter_kind, rest) =
+            self.instantiate_kind_scheme(&kind, declaration.span)
+        else {
             return false;
         };
         if *rest
@@ -102,7 +104,9 @@ impl Checker {
         let Some(kind) = self.env.checked_kinds.kind_scheme(declaration.id).cloned() else {
             return false;
         };
-        let Kind::Function(parameter_kind, _) = self.instantiate_kind_scheme(&kind) else {
+        let Kind::Function(parameter_kind, _) =
+            self.instantiate_kind_scheme(&kind, declaration.span)
+        else {
             return false;
         };
         if *parameter_kind != Kind::Builtin(hir::BuiltinType::Symbol) {

@@ -129,6 +129,15 @@ storage.
 
 Check class parameter kinds, dependency indices, superclass cycles, method signatures, instance heads and contexts, and coherence conditions before solving uses. Build a searchable instance environment respecting module visibility and the official orphan and instance-chain rules. Compiler-owned primitive evidence has an evidence-defined place in the search order: proof and relation rules run before direct given lookup; report rules run after it so a warning or unsolved report constraint can propagate through the enclosing declaration. For ordinary class constraints, search givens first, then superclass paths and candidate instances. Matching a given compares all resolved wanted arguments with the given's arguments without choosing values for unknowns. Instantiated superclass arguments follow the same equality rule. Functional dependencies may improve unknowns separately, using the declared dependency relation. Apply functional dependencies to improve unknowns using only the selected branch in each chain; repeat until stable. Compare every class argument in an instance head. Functional dependencies contribute the transitive closure of already matched positions, while arguments outside that closure can still prove a candidate apart. Within each visible chain, continue only when a branch is provably apart. A matching branch commits before its context is solved. An unknown non-final branch blocks later alternatives in that chain; unknown singleton and final branches are ignored. Unknown branches do not create an overlap with one definite match from an unrelated chain. Failure to solve a selected context does not fall through. Unrelated ordinary candidates must remain coherent; overlapping or unresolved obligations receive source-oriented diagnostics. Memoize and bound search to prevent cycles.
 
+A qualified expected type introduces dictionary assumptions over existing type
+variables. It does not quantify those variables or make them rigid. For example,
+checking `Proxy Int` as a `C a => Proxy a` constructor field may determine the
+caller's unknown `a` as Int. An `a` introduced by an enclosing forall remains
+rigid because its binder owns that fact. Ordinary unification can determine a
+caller unknown from the expression; given lookup still compares resolved
+arguments without choosing unknowns. Both dictionary entry points use this
+contract, and leaving an evidence scope preserves skolems created by its body.
+
 Row arguments use semantic row equality through the shared row normalizer,
 including field permutation and solved tails. Given lookup remains read-only;
 it never selects a value for an unknown argument. Functional-dependency
@@ -178,7 +187,7 @@ declaration's `Retain` or `RequireSolved` policy to unresolved entries.
 solve(wanted, givens, instances):
     normalize wanted; improve unknowns using class fundeps and givens
     if wanted has primitive Proof or Relation evidence: apply its checked rule
-    if a given can supply wanted's evidence without changing rigid variables:
+    if every resolved wanted argument equals the corresponding given argument:
         return Given
     if wanted has primitive ReportingDictionary or ReportOnly evidence:
         apply its report behavior under the Retain/RequireSolved policy

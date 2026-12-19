@@ -80,6 +80,20 @@ fn checker() -> Checker {
     )
 }
 
+#[test]
+fn kind_solver_ownership_errors_keep_their_cause_and_do_not_become_source_mismatches() {
+    let mut checker = checker();
+    let span = psrs_span::TextRange::new(4, 12);
+    assert!(!checker.unify_kind(Kind::Variable(900), psrs_kind::type_kind(), span));
+    let error = checker.state.errors.last().unwrap();
+    let TypeCheckErrorKind::KindSolver(cause) = error.kind else {
+        panic!("{error:?}")
+    };
+    assert_eq!(cause.code, "InvalidHir");
+    assert_eq!(cause.span, span);
+    assert_eq!(error.kind.error_code(), None);
+}
+
 fn row_kind() -> Kind {
     Kind::row(psrs_kind::type_kind())
 }
@@ -90,6 +104,70 @@ fn symbol_row_kind() -> Kind {
 
 fn int() -> super::super::InferType {
     InferType::Constructor(TypeConstructor::Int)
+}
+
+#[test]
+fn imported_kind_schemes_do_not_capture_fresh_consumer_variables() {
+    let mut checker = checker();
+    let scheme = psrs_kind::KindScheme {
+        variables: vec![1],
+        binders: vec![psrs_kind::KindBinder {
+            variable: 1,
+            kind: psrs_kind::type_kind(),
+        }],
+        kind: Kind::ForAll {
+            variable: 0,
+            visible: false,
+            kind: Box::new(psrs_kind::type_kind()),
+            body: Box::new(Kind::Function(
+                Box::new(Kind::Variable(1)),
+                Box::new(Kind::Variable(0)),
+            )),
+        },
+    };
+    let kind = checker.instantiate_kind_scheme(&scheme, psrs_span::TextRange::new(10, 20));
+    let Kind::ForAll { variable, body, .. } = kind else {
+        panic!("nested quantifier retained")
+    };
+    let Kind::Function(free, bound) = *body else {
+        panic!("arrow retained")
+    };
+    assert_eq!(*bound, Kind::Variable(variable));
+    assert_ne!(
+        *free, *bound,
+        "consumer allocation captured by producer binder"
+    );
+}
+
+#[test]
+fn malformed_kind_scheme_reports_its_use_range_before_recovery() {
+    let mut checker = checker();
+    let span = psrs_span::TextRange::new(10, 20).in_source(psrs_span::SourceId(9));
+    checker.instantiate_kind_scheme(&psrs_kind::KindScheme::monomorphic(Kind::Variable(7)), span);
+    assert!(
+        checker
+            .state
+            .errors
+            .iter()
+            .any(|error| { error.kind == TypeCheckErrorKind::InvalidHir && error.span == span })
+    );
+}
+
+#[test]
+fn inference_kind_freshening_preserves_symbol_value_metadata() {
+    let mut checker = checker();
+    let parameter = checker
+        .state
+        .kinds
+        .fresh_with_kind(Kind::Builtin(psrs_hir::BuiltinType::Symbol));
+    let copied = checker.instantiate_kind(parameter, &mut HashMap::new());
+    let Kind::Variable(id) = copied else {
+        unreachable!()
+    };
+    assert_eq!(
+        checker.state.kinds.variable_kind(id),
+        Some(Kind::Builtin(psrs_hir::BuiltinType::Symbol))
+    );
 }
 
 /// A row tail keeps the kind its row admits. Binding a variable whose recorded
@@ -278,3 +356,5 @@ fn a_declared_kind_annotation_is_rejected_by_the_kind_pass() {
         "{kind_diagnostics:?}"
     );
 }
+
+mod instantiation;

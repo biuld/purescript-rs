@@ -10,11 +10,7 @@ use std::collections::HashMap;
 impl Checker<'_> {
     // ----- Kind inference ----------------------------------------------
 
-    pub(super) fn kind_of_type(
-        &mut self,
-        ty: &hir::Type,
-        scope: &mut HashMap<String, Kind>,
-    ) -> Kind {
+    pub(super) fn kind_of_type(&mut self, ty: &hir::Type, scope: &mut TypeScope) -> Kind {
         self.kind_of_type_against(ty, scope, true)
     }
 
@@ -31,7 +27,7 @@ impl Checker<'_> {
     pub(super) fn kind_of_type_against(
         &mut self,
         ty: &hir::Type,
-        scope: &mut HashMap<String, Kind>,
+        scope: &mut TypeScope,
         report_partial_synonym: bool,
     ) -> Kind {
         if report_partial_synonym {
@@ -42,7 +38,7 @@ impl Checker<'_> {
 
     // Infer the original application so even arguments discarded by synonym
     // expansion must satisfy the declaration's checked parameter kinds.
-    fn infer_type_kind(&mut self, ty: &hir::Type, scope: &mut HashMap<String, Kind>) -> Kind {
+    fn infer_type_kind(&mut self, ty: &hir::Type, scope: &mut TypeScope) -> Kind {
         match &ty.kind {
             TypeKind::Wildcard | TypeKind::Hole(_) => self.fresh(),
             TypeKind::Application(..) => {
@@ -78,33 +74,21 @@ impl Checker<'_> {
         }
     }
 
-    pub(super) fn head_kind(
-        &mut self,
-        head: &hir::Type,
-        scope: &mut HashMap<String, Kind>,
-    ) -> Kind {
+    pub(super) fn head_kind(&mut self, head: &hir::Type, scope: &mut TypeScope) -> Kind {
         match &head.kind {
             TypeKind::Named(id) | TypeKind::Opaque(id) => self.instantiate_named(*id, head.span),
             // The one primitive kind table answers what kind a primitive has
             // when it is used as a type.
             TypeKind::Constructor(builtin) => primitive_kind(*builtin),
-            TypeKind::Variable(name) => scope.get(name).cloned().unwrap_or_else(|| self.fresh()),
+            TypeKind::Variable(name) => self.source_variable_kind(name, scope),
             _ => self.kind_of_atom(head, scope),
         }
     }
 
-    pub(super) fn kind_of_atom(
-        &mut self,
-        ty: &hir::Type,
-        scope: &mut HashMap<String, Kind>,
-    ) -> Kind {
+    pub(super) fn kind_of_atom(&mut self, ty: &hir::Type, scope: &mut TypeScope) -> Kind {
         match &ty.kind {
             TypeKind::Wildcard | TypeKind::Hole(_) => self.fresh(),
-            TypeKind::Variable(name) => scope.get(name).cloned().unwrap_or_else(|| {
-                let kind = self.fresh();
-                scope.insert(name.clone(), kind.clone());
-                kind
-            }),
+            TypeKind::Variable(name) => self.source_variable_kind(name, scope),
             TypeKind::Constructor(builtin) => primitive_kind(*builtin),
             TypeKind::Named(id) | TypeKind::Opaque(id) => self.instantiate_named(*id, ty.span),
             TypeKind::Application(..) => self.infer_type_kind(ty, scope),
@@ -127,10 +111,13 @@ impl Checker<'_> {
                 let saved = scope.clone();
                 for variable in variables {
                     let kind = match &variable.kind {
-                        Some(annotation) => self.denote_annotation(annotation, scope),
+                        Some(annotation) => {
+                            self.check_kind_annotation_sort(annotation, scope);
+                            self.denote_in_source_scope(annotation, scope)
+                        }
                         None => self.fresh_closed_unknown(),
                     };
-                    scope.insert(variable.name.clone(), kind);
+                    scope.insert(variable.name.clone(), self.source_binding(kind, true));
                 }
                 let kind = self.infer_type_kind(body, scope);
                 *scope = saved;
@@ -149,25 +136,27 @@ impl Checker<'_> {
             TypeKind::Integer(_) => Kind::Builtin(BuiltinType::Int),
             TypeKind::String(_) => Kind::Builtin(BuiltinType::Symbol),
             TypeKind::Kinded { expression, kind } => {
+                self.check_kind_annotation_sort(kind, scope);
                 // Official `inferKind` for `KindedType`: the annotation is the
                 // kind, and the inner type is checked against it. The
                 // annotation is not reduced to the kind that annotation has.
-                let expected = match crate::denote::denote_kind_annotation(kind, &mut self.state) {
-                    Some(kind) => kind,
-                    None => {
-                        self.report(
-                            UNLOWERED_TYPE_OPERATOR,
-                            kind.span,
-                            "type operator chain reached kind checking before P4",
-                        );
-                        self.fresh()
-                    }
-                };
+                let expected = self.denote_in_source_scope(kind, scope);
                 let inferred = self.infer_type_kind(expression, scope);
                 self.unify(inferred, expected.clone(), ty.span);
                 self.state.resolve(expected)
             }
         }
+    }
+
+    /// Reads the original expression before transparent normalization can
+    /// discard an argument. A kind expression must itself have sort `Type`.
+    pub(super) fn check_kind_annotation_sort(
+        &mut self,
+        annotation: &hir::Type,
+        scope: &mut TypeScope,
+    ) {
+        let sort = self.kind_of_type(annotation, scope);
+        self.unify(sort, type_kind(), annotation.span);
     }
 
     fn apply_kind(&mut self, function: Kind, argument: Kind, span: TextRange) -> Kind {
@@ -185,7 +174,7 @@ impl Checker<'_> {
         &mut self,
         fields: &[hir::TypeField],
         tail: Option<&hir::Type>,
-        scope: &mut HashMap<String, Kind>,
+        scope: &mut TypeScope,
     ) -> Kind {
         let field_kind = self.fresh();
         for field in fields {
@@ -209,72 +198,13 @@ impl Checker<'_> {
         // A saturated outer alias can apply or discard a partial alias
         // argument. Only aliases surviving substitution require saturation.
         let expanded = super::super::synonyms::expand(ty, &self.synonyms);
-        self.check_normalized_saturation(expanded.as_ref().unwrap_or(ty), ty.span);
-    }
-
-    fn check_normalized_saturation(&mut self, ty: &hir::Type, use_span: TextRange) {
-        match &ty.kind {
-            TypeKind::Application(..) => {
-                let (head, arguments) = flatten_spine(ty);
-                self.check_partial_synonym(head, arguments.len(), use_span);
-                for argument in arguments {
-                    self.check_normalized_saturation(argument, use_span);
-                }
-            }
-            TypeKind::Function { parameter, result } => {
-                self.check_normalized_saturation(parameter, use_span);
-                self.check_normalized_saturation(result, use_span);
-            }
-            TypeKind::Forall { variables, body } => {
-                for variable in variables {
-                    if let Some(annotation) = &variable.kind {
-                        self.check_normalized_saturation(annotation, use_span);
-                    }
-                }
-                self.check_normalized_saturation(body, use_span);
-            }
-            TypeKind::Constrained { constraint, body } => {
-                self.check_normalized_saturation(constraint, use_span);
-                self.check_normalized_saturation(body, use_span);
-            }
-            TypeKind::Row { fields, tail } | TypeKind::Record { fields, tail } => {
-                for field in fields {
-                    self.check_normalized_saturation(&field.ty, use_span);
-                }
-                if let Some(tail) = tail {
-                    self.check_normalized_saturation(tail, use_span);
-                }
-            }
-            TypeKind::Kinded { expression, kind } => {
-                self.check_normalized_saturation(expression, use_span);
-                self.check_normalized_saturation(kind, use_span);
-            }
-            TypeKind::Named(_) | TypeKind::Opaque(_) => {
-                self.check_partial_synonym(ty, 0, use_span);
-            }
-            TypeKind::Variable(_)
-            | TypeKind::Wildcard
-            | TypeKind::Hole(_)
-            | TypeKind::Constructor(_)
-            | TypeKind::OperatorChain { .. }
-            | TypeKind::Integer(_)
-            | TypeKind::String(_) => {}
-        }
-    }
-
-    pub(super) fn check_partial_synonym(
-        &mut self,
-        head: &hir::Type,
-        arguments: usize,
-        span: TextRange,
-    ) {
-        if let TypeKind::Named(id) = &head.kind
-            && let Some(synonym) = self.synonyms.get(id)
-            && arguments < synonym.parameters.len()
+        let normalized = expanded.as_ref().unwrap_or(ty);
+        for _ in
+            0..super::super::synonyms::remaining_partial_applications(normalized, &self.synonyms)
         {
             self.report(
                 PARTIALLY_APPLIED_SYNONYM,
-                span,
+                ty.span,
                 "a type synonym must be fully applied",
             );
         }
@@ -289,7 +219,7 @@ impl Checker<'_> {
     fn instantiate_quantified_kind(&mut self, mut kind: Kind) -> Kind {
         loop {
             kind = self.state.resolve(kind);
-            let Kind::ForAll { variable, body } = &kind else {
+            let Kind::ForAll { variable, body, .. } = &kind else {
                 return kind;
             };
             let fresh = self.fresh();
@@ -337,20 +267,29 @@ fn forall_in_negative_position(state: &crate::solve::KindState, kind: &Kind) -> 
     fn go(state: &crate::solve::KindState, kind: &Kind, negative: bool) -> bool {
         match state.resolve(kind.clone()) {
             Kind::ForAll { .. } if negative => true,
-            Kind::ForAll { body, .. } => go(state, &body, false),
+            Kind::ForAll { kind, body, .. } => go(state, &kind, true) || go(state, &body, false),
             Kind::Function(parameter, result) => {
                 go(state, &parameter, !negative) || go(state, &result, negative)
             }
-            Kind::App(function, argument) => {
+            Kind::App(function, argument) | Kind::KindApplication(function, argument) => {
                 go(state, &function, negative) || go(state, &argument, negative)
             }
             Kind::RowExtend { field, tail, .. } => {
                 go(state, &field, negative) || go(state, &tail, negative)
             }
+            Kind::Constrained { constraints, body } => {
+                constraints
+                    .iter()
+                    .flat_map(|constraint| constraint.all_arguments())
+                    .any(|argument| go(state, argument, negative))
+                    || go(state, &body, negative)
+            }
             Kind::Variable(_)
             | Kind::Builtin(_)
             | Kind::Named(_)
             | Kind::RowEmpty
+            | Kind::IntegerLiteral(_)
+            | Kind::SymbolLiteral(_)
             | Kind::TypeVariable(_) => false,
         }
     }

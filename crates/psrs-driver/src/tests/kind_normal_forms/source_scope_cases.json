@@ -1,0 +1,115 @@
+[
+  {
+    "name": "psrs-kind-dependent-scope-v1:rigid-kind-function",
+    "source": "module Main where\nimport Prelude\nkeep :: forall (k :: Type) (a :: k). a -> a\nkeep x = x\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "psrs-kind-dependent-scope-v1:rigid-kind-mono-proxy",
+    "source": "module Main where\nimport Prelude\ndata P (a :: Type) = P\nkeep :: forall (k :: Type) (a :: k). P a -> P a\nkeep x = x\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "psrs-kind-dependent-scope-v1:poly-proxy",
+    "source": "module Main where\nimport Prelude\ndata P a = P\nkeep :: forall (k :: Type) (a :: k). P a -> P a\nkeep x = x\nmain = 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "psrs-kind-dependent-scope-v1:nested-forall",
+    "source": "module Main where\nimport Prelude\ndata P a = P\nkeep :: forall (k :: Type). forall (a :: k). P a -> P a\nkeep x = x\nmain = 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "psrs-kind-dependent-scope-v1:kind-ascription",
+    "source": "module Main where\nimport Prelude\ndata P a = P\nkeep :: forall (k :: Type) (a :: k). P (a :: k) -> P a\nkeep x = x\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "TypesDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "psrs-kind-dependent-scope-v1:wrong-ascription",
+    "source": "module Main where\nimport Prelude\ndata P a = P\nkeep :: forall (k :: Type) (a :: k). P (a :: Type) -> P a\nkeep x = x\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "TypesDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "psrs-kind-dependent-scope-v1:shadow",
+    "source": "module Main where\nimport Prelude\ndata P a = P\nkeep :: forall (k :: Type) (a :: k). (forall k. P k -> P k) -> P a -> P a\nkeep _ x = x\nmain = 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "psrs-kind-dependent-declarations-v1:data",
+    "source": "module Main where\nimport Prelude\ndata D k (a :: k) = D\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "UndefinedTypeVariable"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "psrs-kind-dependent-declarations-v1:synonym",
+    "source": "module Main where\nimport Prelude\ndata P a = P\ntype D k (a :: k) = P a\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "UndefinedTypeVariable"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "psrs-kind-dependent-declarations-v1:correct-ascription",
+    "source": "module Main where\nimport Prelude\ndata P a = P\nkeep :: forall (k :: Type) (a :: k). P ((a) :: k) -> P a\nkeep x = x\nmain = 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "psrs-kind-dependent-declarations-v1:wrong-ascription",
+    "source": "module Main where\nimport Prelude\ndata P a = P\nkeep :: forall (k :: Type) (a :: k). P ((a) :: Type) -> P a\nkeep x = x\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  }
+]

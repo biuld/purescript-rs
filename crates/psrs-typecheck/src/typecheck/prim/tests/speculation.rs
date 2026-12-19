@@ -17,7 +17,12 @@ fn leaving_a_given_scope_retains_skolems_created_by_its_body() {
     let skolem = checker.with_givens(
         vec![(constraint, WantedSolution::Given(LocalId(42)))],
         |checker| {
-            assert!(checker.state.rigid.contains(&given_variable));
+            assert!(!checker.state.rigid.contains(&given_variable));
+            assert!(checker.bind_type_variable(
+                given_variable,
+                InferType::Constructor(TypeConstructor::Int),
+                TextRange::new(0, 1)
+            ));
             let InferType::Variable(skolem) = checker.fresh() else {
                 unreachable!()
             };
@@ -28,7 +33,6 @@ fn leaving_a_given_scope_retains_skolems_created_by_its_body() {
     assert!(!checker.state.rigid.contains(&given_variable));
     assert!(checker.state.rigid.contains(&skolem));
     assert!(checker.scope.givens.is_empty());
-    assert!(checker.scope.given_rigid.is_empty());
 }
 
 #[test]

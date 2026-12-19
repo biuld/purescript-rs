@@ -128,6 +128,7 @@ impl Checker {
                                 (
                                     constructor.symbol,
                                     ConstructorInfo {
+                                        span: constructor.span,
                                         symbol: constructor.symbol,
                                         name: constructor.name.clone(),
                                         type_id: declaration.id,

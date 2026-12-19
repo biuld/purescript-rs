@@ -3,14 +3,23 @@ use super::super::*;
 
 impl Checker {
     pub(in crate::typecheck) fn freshen_foralls(&mut self, ty: &InferType) -> InferType {
+        self.freshen_foralls_with_kinds(ty, &HashMap::new())
+    }
+
+    /// Alpha-renames structural binders, transporting the kind renaming owned
+    /// by the enclosing scheme use. Unmapped free kinds remain in context.
+    pub(in crate::typecheck) fn freshen_foralls_with_kinds(
+        &mut self,
+        ty: &InferType,
+        kind_mapping: &HashMap<u32, Kind>,
+    ) -> InferType {
         match ty {
             InferType::ForAll {
                 variables,
                 visible,
                 body,
             } => {
-                let mapping =
-                    self.instantiate_type_variables(variables.iter().copied(), &HashMap::new());
+                let mapping = self.rename_type_variables(variables.iter().copied(), kind_mapping);
                 let mut fresh_variables = Vec::with_capacity(variables.len());
                 let mut fresh_visible = Vec::with_capacity(variables.len());
                 for (index, variable) in variables.iter().enumerate() {
@@ -18,9 +27,6 @@ impl Checker {
                         self.state.rigid.insert(*fresh);
                         if let Some(name) = self.scope.type_variable_names.get(variable).cloned() {
                             self.scope.type_variable_names.insert(*fresh, name);
-                        }
-                        if let Some(kind) = self.recorded_kind(*variable) {
-                            self.record_variable_kind(*fresh, kind);
                         }
                         fresh_variables.push(*fresh);
                         fresh_visible.push(visible.get(index).copied().unwrap_or(false));
@@ -30,7 +36,7 @@ impl Checker {
                 InferType::ForAll {
                     variables: fresh_variables,
                     visible: fresh_visible,
-                    body: Box::new(self.freshen_foralls(&body)),
+                    body: Box::new(self.freshen_foralls_with_kinds(&body, kind_mapping)),
                 }
             }
             InferType::Constrained { constraints, body } => InferType::Constrained {
@@ -40,21 +46,21 @@ impl Checker {
                         arguments: constraint
                             .arguments
                             .iter()
-                            .map(|ty| self.freshen_foralls(ty))
+                            .map(|ty| self.freshen_foralls_with_kinds(ty, kind_mapping))
                             .collect(),
                         ..constraint.clone()
                     })
                     .collect(),
-                body: Box::new(self.freshen_foralls(body)),
+                body: Box::new(self.freshen_foralls_with_kinds(body, kind_mapping)),
             },
             InferType::Application(function, argument) => InferType::Application(
-                Box::new(self.freshen_foralls(function)),
-                Box::new(self.freshen_foralls(argument)),
+                Box::new(self.freshen_foralls_with_kinds(function, kind_mapping)),
+                Box::new(self.freshen_foralls_with_kinds(argument, kind_mapping)),
             ),
             InferType::RowExtend { label, ty, tail } => InferType::RowExtend {
                 label: label.clone(),
-                ty: Box::new(self.freshen_foralls(ty)),
-                tail: Box::new(self.freshen_foralls(tail)),
+                ty: Box::new(self.freshen_foralls_with_kinds(ty, kind_mapping)),
+                tail: Box::new(self.freshen_foralls_with_kinds(tail, kind_mapping)),
             },
             other => other.clone(),
         }
@@ -65,27 +71,63 @@ impl Checker {
         variables: impl IntoIterator<Item = u32>,
         kinds: &HashMap<u32, Kind>,
     ) -> HashMap<u32, InferType> {
-        let mut type_mapping = HashMap::new();
-        let mut kind_mapping = HashMap::new();
+        self.instantiate_type_variables_with_kinds(variables, kinds, &mut HashMap::new())
+    }
+
+    /// One kind map spans the entire scheme use, including visible binders and
+    /// kinds of structural forall variables in its body and constraints.
+    pub(in crate::typecheck) fn instantiate_type_variables_with_kinds(
+        &mut self,
+        variables: impl IntoIterator<Item = u32>,
+        kinds: &HashMap<u32, Kind>,
+        kind_mapping: &mut HashMap<u32, Kind>,
+    ) -> HashMap<u32, InferType> {
+        self.copy_type_variables(variables, kinds, |checker, kind| {
+            checker.instantiate_kind(kind, kind_mapping)
+        })
+    }
+
+    /// Opening a structural type quantifier substitutes type values; it does
+    /// not generalize or instantiate the free kinds of its enclosing context.
+    pub(in crate::typecheck) fn open_type_variables(
+        &mut self,
+        variables: impl IntoIterator<Item = u32>,
+    ) -> HashMap<u32, InferType> {
+        self.rename_type_variables(variables, &HashMap::new())
+    }
+
+    fn rename_type_variables(
+        &mut self,
+        variables: impl IntoIterator<Item = u32>,
+        mapping: &HashMap<u32, Kind>,
+    ) -> HashMap<u32, InferType> {
+        self.copy_type_variables(variables, &HashMap::new(), |checker, kind| {
+            psrs_kind::substitute(&checker.state.kinds.resolve(kind), mapping)
+        })
+    }
+
+    fn copy_type_variables(
+        &mut self,
+        variables: impl IntoIterator<Item = u32>,
+        kinds: &HashMap<u32, Kind>,
+        mut copy_kind: impl FnMut(&mut Self, Kind) -> Kind,
+    ) -> HashMap<u32, InferType> {
+        let mut mapping = HashMap::new();
         for variable in variables {
-            // The scheme's own record of the variable's kind comes first, so a
-            // scheme carries its polymorphism; the solver table is the fallback
-            // for a variable that reached inference before schemes recorded
-            // kinds, such as one a structural `forall` binder introduced.
             let kind = kinds
                 .get(&variable)
                 .cloned()
                 .or_else(|| self.recorded_kind(variable));
             let InferType::Variable(fresh) = self.fresh() else {
-                unreachable!("fresh inference types are variables")
+                unreachable!()
             };
             if let Some(kind) = kind {
-                let kind = self.instantiate_kind(kind, &mut kind_mapping);
+                let kind = copy_kind(self, kind);
                 self.record_variable_kind(fresh, kind);
             }
-            type_mapping.insert(variable, InferType::Variable(fresh));
+            mapping.insert(variable, InferType::Variable(fresh));
         }
-        type_mapping
+        mapping
     }
 
     /// Replaces the kind variables of one instantiation with fresh ones. The
@@ -102,43 +144,6 @@ impl Checker {
         kind: Kind,
         mapping: &mut HashMap<u32, Kind>,
     ) -> Kind {
-        let kind = self.state.kinds.resolve(kind);
-        let mut quantified = Vec::new();
-        collect_kind_variables(&kind, &mut quantified);
-        for variable in quantified {
-            if mapping.contains_key(&variable) {
-                continue;
-            }
-            let fresh = self.fresh_kind();
-            mapping.insert(variable, fresh);
-        }
-        psrs_kind::substitute(&kind, mapping)
+        self.state.kinds.freshen_kind_variables(kind, mapping)
     }
-}
-
-/// Every kind variable occurring in `kind`, in the order it is met.
-fn collect_kind_variables(kind: &Kind, out: &mut Vec<u32>) {
-    fn walk(kind: &Kind, bound: &mut Vec<u32>, out: &mut Vec<u32>) {
-        match kind {
-            Kind::Variable(variable) if !bound.contains(variable) && !out.contains(variable) => {
-                out.push(*variable);
-            }
-            Kind::Variable(_) => {}
-            Kind::App(function, argument) | Kind::Function(function, argument) => {
-                walk(function, bound, out);
-                walk(argument, bound, out);
-            }
-            Kind::RowExtend { field, tail, .. } => {
-                walk(field, bound, out);
-                walk(tail, bound, out);
-            }
-            Kind::ForAll { variable, body } => {
-                bound.push(*variable);
-                walk(body, bound, out);
-                bound.pop();
-            }
-            Kind::Builtin(_) | Kind::Named(_) | Kind::RowEmpty | Kind::TypeVariable(_) => {}
-        }
-    }
-    walk(kind, &mut Vec::new(), out);
 }

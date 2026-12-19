@@ -214,7 +214,15 @@ member signatures associate with the following equation group and are checked
 against the method type specialized by the instance head. Broader pattern
 binding support remains incomplete.
 
-**Measured current result (2026-11-02, frozen release annotations oracle,
+**Current remeasurement (2026-11-05, whole-use kind renaming):** L2 retains
+**78/78** failing and **409/413** passing. All frontend boards retain their
+counts; mandatory-runtime workspace validation passes 2691 tests with zero
+failures. Full runtime retains **334/340** without lost agreement or changed
+residual observations. The earlier recoveries of TypeSynonymsInKinds and
+PolykindBindingGroup2 remain accepted. See
+[kind-normal-forms acceptance](../implementation/frontend/kind-normal-forms.md).
+
+**Previous measured result (2026-11-02, frozen release annotations oracle,
 qualified sequencing):** **78/78** failing cases agree, including the newly
 tracked `CannotUseBindWithDo` **2/2** (`BindInDo` and `BindInDo-2`). This expands
 the tracked diagnostic scope from 76 to 78 cases. Passing resolution remains
@@ -873,7 +881,151 @@ the code reference and an immutable capture array.
   per program. Runtime output is recorded, not compared with upstream goldens.
 - **Prerequisite:** M2–M6.
 
-**Progress (remeasured 2026-11-02, qualified sequencing):**
+**Progress (remeasured 2026-11-07, program-wide kind declaration ordering):**
+**334 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The seventeenth complete frozen release run retains 334/340 with no recovery,
+lost agreement or changed residual failure observation. The six blockers remain
+two P5 typecheck, one P5 kind check, two DEC-16 P0 lex programs and the unchanged
+TCOMutRec assertion trap. All 365 roots, 25 FFI exclusions and 74 support sources
+are accounted for, with no incomplete compiler verdict. Four workers complete in
+2096.838 seconds; BigFunction executes in 42.847 seconds under the original
+compiler-only 8 GiB / 90-second bound. Corpus, runner, engine, limits and the
+locked library are unchanged. All 1302 compiler inputs and 73 additional
+validation inputs match the frozen uncommitted v17 snapshot; all 439 corpus
+sources and 483 library payload files are verified.
+
+Declaration SCCs now span the complete program, so a child module cannot
+instantiate its parent's unfinished kind merely because it appears first.
+Two new regressions fail before this change and pass afterwards; four complete
+native compile observations agree with purs 0.15.16, fixing one input-order
+false acceptance of a superclass kind conflict. Mandatory-runtime workspace
+validation passes **2693 tests, zero failures, seven ignored across 79 targets**;
+formatting, all-target Clippy and all frontend boards pass with unchanged counts.
+This is a correctness repair and a remeasurement, not a runtime recovery or
+completion of the P5 semantic migration. The full runtime gate remains open.
+See the [kind-normal-forms record](../implementation/frontend/kind-normal-forms.md).
+
+**Previous progress (remeasured 2026-11-05, whole-use kind renaming):**
+**334 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The complete sixteenth frozen release run retains the preceding 334/340, with
+no recovered or lost agreements and no changed residual failure observations.
+All 365 roots, 25 unchanged FFI exclusions and 74 support sources are accounted
+for. Remaining six: NewtypeInstance and PolykindInstanceDispatch at P5 typecheck,
+Rank2Kinds at P5 kind check, StringEdgeCases and StringEscapes at DEC-16 P0 lex,
+and the unchanged TCOMutRec assertion trap. No incomplete compiler verdict remains.
+Four workers complete in 2106.561 seconds; BigFunction executes in
+43.860 seconds under its original compiler-only 8 GiB / 90-second bound.
+All other limits, corpus hashes, runner and locked library are unchanged.
+
+Scheme use now shares one kind renaming through its invisible and visible
+binders, structural quantifiers, body and constraints. Structural opening keeps
+free context kinds; it does not instantiate them as new scheme parameters.
+The [kind-normal-forms record](../implementation/frontend/kind-normal-forms.md)
+retains the direct failing baseline, alias and scope controls, and the binding
+behavior regression. Complete mandatory-runtime workspace validation passes
+**2691 tests, zero failures**, with seven ignored across 79 targets. Formatting,
+all-target Clippy, all frontend boards and original raw native cohorts pass
+their checks with unchanged counts. The full audit verifies 1301 compiler inputs,
+73 additional validation inputs, all 439 corpus sources and 483 unchanged locked
+library payloads. All 1374 validated inputs match the frozen uncommitted snapshot;
+no new committed revision is claimed. The lock remains e3ff8e6 /
+`fnv1a64-v1:fdb4277b63c2ecb3`. Completion date is 2026-11-05 in Asia/Shanghai.
+Output is recorded, not compared with upstream goldens. Source semantic kind
+arguments, complete checked interfaces, KN-09, #101 and the full gate remain open.
+
+**Previous progress (remeasured 2026-11-05, given evidence scope):**
+**334 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The complete fifteenth frozen release run recovers unchanged
+PolykindBindingGroup2 against the preceding 333/340, with no lost agreement or
+changed residual failure observations. All 365 roots, 25 unchanged FFI exclusions
+and 74 support sources are accounted for. The remaining six are two P5 typecheck
+cases (NewtypeInstance and PolykindInstanceDispatch), one P5 kind check
+(Rank2Kinds), two DEC-16 P0 lex cases (StringEdgeCases and StringEscapes), and
+the unchanged TCOMutRec assertion trap. No incomplete compiler verdict remains.
+Four workers complete in 2097.795 seconds; BigFunction executes in
+43.685 seconds under its original compiler-only 8 GiB / 90-second bound.
+All other limits, corpus hashes, runner and locked library are unchanged.
+
+Given scopes now add dictionary evidence without making caller-owned type
+unknowns rigid; explicit quantifiers retain their own rigidity. Maintained
+native positive and negative controls and actual dictionary-method executions
+are recorded in [given-scope acceptance](../implementation/frontend/given-scope.md).
+An additional two-module replay executes the same behavior across imports.
+Mandatory-runtime workspace validation passes **2686 tests, zero failures**,
+with seven ignored across 79 targets; formatting, all-target Clippy, all
+frontend boards and original raw native cohorts pass their checks with unchanged
+counts. The full audit verifies 1300 archived compiler inputs, 73 additional
+validation inputs, 439 corpus sources and 483 unchanged locked library payloads.
+All 1373 validated inputs match the frozen uncommitted worktree; no new committed
+revision is claimed. The lock remains e3ff8e6 / `fnv1a64-v1:fdb4277b63c2ecb3`.
+Completion date is 2026-11-05 in Asia/Shanghai. Output is recorded, not compared
+with upstream goldens. KN-09, #101 and the full runtime gate remain incomplete.
+
+**Previous progress (remeasured 2026-11-05, source kind-template refinement):**
+**333 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The complete fourteenth frozen release run retains the preceding 333/340 with
+no recovered or lost agreements and no changed residual failure observations.
+All 365 roots, 25 unchanged FFI exclusions and 74 support sources are accounted
+for. The remaining seven retain the decomposition below: three P5 typecheck,
+one P5 kind check, two DEC-16 P0 lex cases and the TCOMutRec assertion trap.
+No incomplete compiler verdict remains. Four workers complete in 2057.173
+seconds; BigFunction executes in 43.621 seconds under its original compiler-only
+8 GiB / 90-second bound. All other limits, corpus hashes, runner and locked
+library are unchanged.
+
+The source producer now checks provisional normalized declaration-kind values
+before generalization, preserving shared equations that determine inner forall
+sorts. Failed schemas cannot be republished by missing-head recovery. The
+[kind-normal-forms record](../implementation/frontend/kind-normal-forms.md)
+contains the independent before/after public-API schema probe, native compile
+controls and five new regression tests. Mandatory-runtime workspace validation
+passes **2683 tests, zero failures**, with seven ignored across 79 targets;
+formatting, all-target Clippy and all frontend boards pass with unchanged counts.
+The audit verifies 1299 archived compiler inputs, 72 additional validation inputs,
+439 corpus sources and 483 unchanged locked library payloads. The complete
+1371-input snapshot matches the validated uncommitted worktree; no new committed
+revision is claimed. The lock remains e3ff8e6 / `fnv1a64-v1:fdb4277b63c2ecb3`.
+Completion date is 2026-11-05 in Asia/Shanghai. Output is recorded, not compared
+with upstream goldens. Full source/P5 elaboration, subsumption integration,
+generalization and interface evidence remain open under KN-09; #101 and the
+full runtime gate remain incomplete.
+
+**Previous progress (remeasured 2026-11-05, kind normal forms):**
+**333 of 340** non-FFI programs compile, validate and run, all exiting zero.
+The complete frozen release run recovers unchanged `TypeSynonymsInKinds.purs`
+against accepted 332/340 with no lost agreement. All 365 roots, 25 unchanged
+FFI exclusions and 74 support sources are accounted for. The remaining seven
+are three P5 typecheck cases (`NewtypeInstance`, `PolykindBindingGroup2`,
+`PolykindInstanceDispatch`), one P5 kind case (`Rank2Kinds`), two P0 lex cases
+(the DEC-16 string differences) and the unchanged `TCOMutRec` assertion trap.
+NewtypeInstance's residual observation changes from UndefinedTypeVariable at
+P5 kind checking to inability to infer a monomorphic type at P5 type checking;
+the other six residual observations are unchanged.
+
+No incomplete compiler verdict remains. Four workers complete in 2059.842
+seconds under unchanged compiler, guest and stack limits; BigFunction executes
+in 41.095 seconds with its original compiler-only 8 GiB / 90-second bound.
+Completion date is 2026-11-05 in Asia/Shanghai. Corpus hashes, locked library,
+runner and exclusions match the accepted baseline. The audit verifies 1297
+compiler inputs, 72 additional validation inputs, 439 corpus sources and 483
+locked library payloads. The 1369-input frozen snapshot matches the validated
+worktree; this measurement does not claim a new committed revision.
+
+Mandatory-runtime workspace validation passes **2678 tests, zero failures**,
+with seven ignored tests across 79 targets. Formatting, all-target Clippy and
+all frozen frontend boards pass: L1 904/908, L2 failing 78/78 and passing
+409/413, L3 50/50, L4 65/65, L5 101/101 and roles 12/12. Lock e3ff8e6 /
+`fnv1a64-v1:fdb4277b63c2ecb3` is unchanged. Output is recorded, not compared
+with upstream goldens.
+
+The [kind-normal-forms record](../implementation/frontend/kind-normal-forms.md)
+retains raw native differences and the DEC-28 alpha-equivalence correction.
+Alias normalization, semantic sort checking and scope operations provide
+foundation evidence; full P5 semantic argument production, directional
+subsumption, generalization and checked interfaces remain incomplete. Neither
+KN-09, broader #101/BE-04 coverage nor the full runtime gate is complete.
+
+**Previous progress (remeasured 2026-11-02, qualified sequencing):**
 **332 of 340** non-FFI programs compile, validate and run, all exiting zero.
 The complete frozen release run recovers unchanged `QualifiedDo.purs` and
 `QualifiedAdo.purs` against accepted 330/340, with no lost agreement or changed
@@ -1715,11 +1867,11 @@ for matrix status.
 | --- | --- | --- | --- |
 | L0 | Layout goldens | 15/15 official parse outcomes agree (12 accepted, 3 rejected), enforced by regression tests. | 15/15 agreement, with all layout cases covered by regression tests. |
 | L1 | Non-excluded parse behavior | 904/908 agreement using the annotations oracle; `passing` 410/413, `failing` 412/413, `warning` 67/67, `layout` 15/15, with the four remaining cases recorded as DEC-16 intentional differences | 100% agreement apart from the DEC-16 intentional differences. |
-| L2 | Module, import, export, and name resolution | **78/78** failing cases, including newly tracked `CannotUseBindWithDo` 2/2; `IncorrectAnonymousArgument` 4/4 and `UnknownName` 22/22. Passing resolution is **409/413**: four P0 lex blockers, with no harness, missing-library, or unusable-sibling blockers. Frozen release remeasurement 2026-11-02; see [qualified sequencing](../implementation/frontend/qualified-sequencing.md). | The mapped resolution cases and all required passing-module cases agree. |
-| L3 | Kinds and higher-kinded types | **50/50** failing cases. `KindsDoNotUnify` 24/24, `PartiallyAppliedSynonym` 12/12, `CycleInTypeSynonym` 4/4, `CycleInKindDeclaration` 2/2, `InfiniteKind` 2/2, `UndefinedTypeVariable` 4/4, and both quantification codes 1/1. Reconfirmed 2026-10-23. | 100% agreement for the mapped kind cases. |
-| L4 | Core type checking | **65/65** failing cases. `TypesDoNotUnify` 41/41, `PropertyIsMissing` 2/2, `AdditionalProperty` 1/1, `IntOutOfRange` 1/1, `InfiniteType` 2/2, `HoleInferredType` 10/10, `ExpectedType` 2/2, `EscapedSkolem` 2/2, `CannotApplyExpressionOfTypeOnType` 2/2, `AmbiguousTypeVariables` 1/1, and `IncorrectConstructorArity` 3/3. Reconfirmed 2026-10-23. | 100% agreement for the mapped type cases. |
-| L5 | Classes and instances | **101/101** failing cases. `NoInstanceFound` 53/53, `OverlappingInstances` 8/8, `OrphanInstance` 7/7, `CannotDeriveInvalidConstructorArg` 7/7, `InvalidInstanceHead` 7/7, `InvalidNewtypeInstance` 6/6, `ClassInstanceArityMismatch` 4/4, `MissingClassMember` 2/2, `CycleInTypeClassDeclaration` 2/2, and `PossiblyInfiniteInstance`, `PossiblyInfiniteCoercibleInstance`, `CannotDeriveNewtypeForData`, `DuplicateTypeClass`, and `DuplicateInstance` each 1/1. Reconfirmed 2026-10-23; L4/L5 total 166 measured cases. | 100% agreement for the mapped class cases. |
-| L6/M7 | Runtime and standard library | **332/340** non-FFI programs compile, validate and run; all exit 0. The 2026-11-02 full frozen measurement recovers `QualifiedDo` and `QualifiedAdo` against 330/340 with no loss or changed residual failure observations. All 365 roots, 25 unchanged FFI exclusions and 74 support sources are accounted for. Remaining eight: two P5 typecheck, three P5 kinds, two P0 lex and the unchanged `TCOMutRec` assertion trap. Four workers complete in 1741.172 seconds under unchanged limits, corpus and locked library; `BigFunction` retains its original 8 GiB / 90-second compiler bound. No incomplete compiler verdict remains. See [qualified sequencing](../implementation/frontend/qualified-sequencing.md). | Every in-scope program compiles, validates, and runs. |
+| L2 | Module, import, export, and name resolution | **78/78** failing cases, including newly tracked `CannotUseBindWithDo` 2/2; `IncorrectAnonymousArgument` 4/4 and `UnknownName` 22/22. Passing resolution is **409/413**: four P0 lex blockers, with no harness, missing-library, or unusable-sibling blockers. Frozen release remeasurement 2026-11-05; see [kind normal forms](../implementation/frontend/kind-normal-forms.md). | The mapped resolution cases and all required passing-module cases agree. |
+| L3 | Kinds and higher-kinded types | **50/50** failing cases. `KindsDoNotUnify` 24/24, `PartiallyAppliedSynonym` 12/12, `CycleInTypeSynonym` 4/4, `CycleInKindDeclaration` 2/2, `InfiniteKind` 2/2, `UndefinedTypeVariable` 4/4, and both quantification codes 1/1. Reconfirmed 2026-11-05. | 100% agreement for the mapped kind cases. |
+| L4 | Core type checking | **65/65** failing cases. `TypesDoNotUnify` 41/41, `PropertyIsMissing` 2/2, `AdditionalProperty` 1/1, `IntOutOfRange` 1/1, `InfiniteType` 2/2, `HoleInferredType` 10/10, `ExpectedType` 2/2, `EscapedSkolem` 2/2, `CannotApplyExpressionOfTypeOnType` 2/2, `AmbiguousTypeVariables` 1/1, and `IncorrectConstructorArity` 3/3. Reconfirmed 2026-11-05. | 100% agreement for the mapped type cases. |
+| L5 | Classes and instances | **101/101** failing cases. `NoInstanceFound` 53/53, `OverlappingInstances` 8/8, `OrphanInstance` 7/7, `CannotDeriveInvalidConstructorArg` 7/7, `InvalidInstanceHead` 7/7, `InvalidNewtypeInstance` 6/6, `ClassInstanceArityMismatch` 4/4, `MissingClassMember` 2/2, `CycleInTypeClassDeclaration` 2/2, and `PossiblyInfiniteInstance`, `PossiblyInfiniteCoercibleInstance`, `CannotDeriveNewtypeForData`, `DuplicateTypeClass`, and `DuplicateInstance` each 1/1. Reconfirmed 2026-11-05; L4/L5 total 166 measured cases. | 100% agreement for the mapped class cases. |
+| L6/M7 | Runtime and standard library | **334/340** non-FFI programs compile, validate and run; all exit 0. The 2026-11-07 seventeenth full frozen run retains 334/340 after the program-wide kind declaration ordering repair, with no lost agreement or changed residual observations. All 365 roots, 25 unchanged FFI exclusions and 74 support sources are accounted for. Remaining six: two P5 typecheck, one P5 kinds, two P0 lex and the unchanged TCOMutRec assertion trap. Four workers complete in 2096.838 seconds under unchanged limits, corpus and locked library; BigFunction executes in 42.847 seconds with its original 8 GiB / 90-second compiler bound. No incomplete compiler verdict remains. See [kind normal forms](../implementation/frontend/kind-normal-forms.md). | Every in-scope program compiles, validates, and runs. |
 | M8-W | Warnings | 67 non-FFI warning files are in scope; no warning-code scoreboard exists | Warning-code agreement reaches 100% for the tracked warning corpus. |
 | M8-O | Optimization | 10 optimize files are in scope; they are not vendored and their goldens are JavaScript output | Expected optimize/CoreFn output agrees for all tracked optimize files. |
 

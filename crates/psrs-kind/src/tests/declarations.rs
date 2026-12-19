@@ -180,7 +180,9 @@ fn a_scheme_quantifies_only_the_kinds_the_definition_leaves_undetermined() {
             match kind {
                 Kind::Variable(variable) if !bound.contains(variable) => out.push(*variable),
                 Kind::Variable(_) => {}
-                Kind::App(head, argument) | Kind::Function(head, argument) => {
+                Kind::App(head, argument)
+                | Kind::Function(head, argument)
+                | Kind::KindApplication(head, argument) => {
                     walk(head, bound, out);
                     walk(argument, bound, out);
                 }
@@ -188,12 +190,32 @@ fn a_scheme_quantifies_only_the_kinds_the_definition_leaves_undetermined() {
                     walk(field, bound, out);
                     walk(tail, bound, out);
                 }
-                Kind::ForAll { variable, body } => {
+                Kind::ForAll {
+                    variable,
+                    kind,
+                    body,
+                    ..
+                } => {
+                    walk(kind, bound, out);
                     bound.push(*variable);
                     walk(body, bound, out);
                     bound.pop();
                 }
-                Kind::Builtin(_) | Kind::Named(_) | Kind::RowEmpty | Kind::TypeVariable(_) => {}
+                Kind::Constrained { constraints, body } => {
+                    for argument in constraints
+                        .iter()
+                        .flat_map(|constraint| constraint.all_arguments())
+                    {
+                        walk(argument, bound, out);
+                    }
+                    walk(body, bound, out);
+                }
+                Kind::Builtin(_)
+                | Kind::Named(_)
+                | Kind::RowEmpty
+                | Kind::IntegerLiteral(_)
+                | Kind::SymbolLiteral(_)
+                | Kind::TypeVariable(_) => {}
             }
         }
         walk(kind, &mut Vec::new(), out);

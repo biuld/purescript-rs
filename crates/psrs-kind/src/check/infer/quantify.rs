@@ -9,7 +9,7 @@
 //! explicit order and each binder's sort.
 
 use super::super::{Checker, QUANTIFICATION_CHECK_FAILURE_IN_KIND};
-use crate::denote::{KindScope, denote_kind};
+use crate::denote::{KindScope, denote_kind_with_synonyms};
 use crate::kind::{Kind, KindBinder, flatten_spine, primitive_kind, type_kind};
 use crate::solve::{substitute, unify_kind};
 use psrs_hir::{self as hir, TypeId, TypeKind};
@@ -44,9 +44,8 @@ impl Checker<'_> {
         let saved_state = self.state.clone();
         let saved_errors = self.errors.len();
         let elaborated = self.elaborate_signature(signature, explicit);
-        let next = self.state.peek_next();
-        self.state = saved_state;
-        self.state.set_next(next);
+        let scratch = std::mem::replace(&mut self.state, saved_state);
+        self.state.reserve_allocations(&scratch);
         self.errors.truncate(saved_errors);
         match elaborated {
             Some(binders) => {
@@ -174,7 +173,9 @@ impl Checker<'_> {
                 });
                 self.collect_unknown(sort, explicit_ids, unknown_sorts, span, seen, found);
             }
-            Kind::App(function, argument) | Kind::Function(function, argument) => {
+            Kind::App(function, argument)
+            | Kind::Function(function, argument)
+            | Kind::KindApplication(function, argument) => {
                 self.collect_unknown(*function, explicit_ids, unknown_sorts, span, seen, found);
                 self.collect_unknown(*argument, explicit_ids, unknown_sorts, span, seen, found);
             }
@@ -182,10 +183,25 @@ impl Checker<'_> {
                 self.collect_unknown(*field, explicit_ids, unknown_sorts, span, seen, found);
                 self.collect_unknown(*tail, explicit_ids, unknown_sorts, span, seen, found);
             }
-            Kind::ForAll { body, .. } => {
+            Kind::ForAll { kind, body, .. } => {
+                self.collect_unknown(*kind, explicit_ids, unknown_sorts, span, seen, found);
                 self.collect_unknown(*body, explicit_ids, unknown_sorts, span, seen, found);
             }
-            Kind::Builtin(_) | Kind::Named(_) | Kind::RowEmpty | Kind::TypeVariable(_) => {}
+            Kind::Constrained { constraints, body } => {
+                for argument in constraints
+                    .into_iter()
+                    .flat_map(|constraint| constraint.into_all_arguments())
+                {
+                    self.collect_unknown(argument, explicit_ids, unknown_sorts, span, seen, found);
+                }
+                self.collect_unknown(*body, explicit_ids, unknown_sorts, span, seen, found);
+            }
+            Kind::Builtin(_)
+            | Kind::Named(_)
+            | Kind::RowEmpty
+            | Kind::IntegerLiteral(_)
+            | Kind::SymbolLiteral(_)
+            | Kind::TypeVariable(_) => {}
         }
     }
 
@@ -296,18 +312,24 @@ impl Checker<'_> {
     fn peel_forall(&mut self, mut kind: Kind, unknown_sorts: &mut HashMap<u32, Kind>) -> Kind {
         loop {
             kind = self.state.resolve(kind);
-            let Kind::ForAll { variable, body } = kind else {
+            let Kind::ForAll {
+                variable,
+                kind: sort,
+                body,
+                ..
+            } = kind
+            else {
                 return kind;
             };
             let fresh = self.fresh_id();
-            unknown_sorts.insert(fresh, type_kind());
+            unknown_sorts.insert(fresh, *sort);
             kind = substitute(&body, &HashMap::from([(variable, Kind::Variable(fresh))]));
         }
     }
 
     fn denote_quiet(&mut self, ty: &hir::Type, scope: &HashMap<String, Kind>) -> Option<Kind> {
         let mut kind_scope = KindScope::with_bindings(&mut self.state, scope.clone());
-        denote_kind(ty, &mut kind_scope)
+        denote_kind_with_synonyms(ty, &mut kind_scope, &self.synonyms).ok()
     }
 
     fn unify_silent(&mut self, left: Kind, right: Kind, span: TextRange) -> Option<()> {
@@ -330,9 +352,7 @@ impl Checker<'_> {
         let mut binders = Vec::new();
         for (parameter, variable) in parameters.iter().zip(explicit.iter().copied()) {
             let kind = match &parameter.kind {
-                Some(annotation) => self
-                    .denote_quiet(annotation, &scope)
-                    .unwrap_or_else(type_kind),
+                Some(annotation) => self.denote(annotation, &mut scope),
                 None => type_kind(),
             };
             scope.insert(parameter.name.clone(), Kind::Variable(variable));
@@ -399,28 +419,8 @@ fn go_deps(dependency: u32, binders: &[Scoped]) -> Vec<&Scoped> {
 }
 
 fn free_variables(kind: &Kind) -> Vec<u32> {
-    fn walk(kind: &Kind, bound: &mut Vec<u32>, out: &mut Vec<u32>) {
-        match kind {
-            Kind::Variable(variable) if !bound.contains(variable) => out.push(*variable),
-            Kind::Variable(_) => {}
-            Kind::App(function, argument) | Kind::Function(function, argument) => {
-                walk(function, bound, out);
-                walk(argument, bound, out);
-            }
-            Kind::RowExtend { field, tail, .. } => {
-                walk(field, bound, out);
-                walk(tail, bound, out);
-            }
-            Kind::ForAll { variable, body } => {
-                bound.push(*variable);
-                walk(body, bound, out);
-                bound.pop();
-            }
-            Kind::Builtin(_) | Kind::Named(_) | Kind::RowEmpty | Kind::TypeVariable(_) => {}
-        }
-    }
     let mut out = Vec::new();
-    walk(kind, &mut Vec::new(), &mut out);
+    crate::visit_free_variables(kind, |id| out.push(id));
     out.sort_unstable();
     out.dedup();
     out

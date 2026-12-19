@@ -37,6 +37,7 @@ impl Checker {
                     .constructor_info
                     .entry(constructor.symbol)
                     .or_insert_with(|| ConstructorInfo {
+                        span: constructor.span,
                         symbol: constructor.symbol,
                         name: constructor.name.clone(),
                         type_id: declaration.id,
@@ -56,8 +57,11 @@ impl Checker {
         for constructor in constructors {
             let mut variables = HashMap::new();
             let mut arguments = Vec::new();
-            let parameter_kinds =
-                self.type_argument_kinds(constructor.type_id, constructor.parameters.len());
+            let parameter_kinds = self.type_argument_kinds(
+                constructor.type_id,
+                constructor.parameters.len(),
+                constructor.span,
+            );
             for (index, parameter) in constructor.parameters.iter().enumerate() {
                 let variable = self.fresh();
                 if let InferType::Variable(id) = variable {

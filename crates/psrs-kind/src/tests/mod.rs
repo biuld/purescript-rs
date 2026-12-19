@@ -5,14 +5,22 @@ use crate::check_program;
 use crate::kind::KindDiagnostic;
 use psrs_hir::ModuleId;
 
+mod declaration_scope;
 mod declarations;
 mod foreign;
 mod instances;
+mod literals;
 mod program;
 mod quantification;
+mod quantified_sorts;
 mod roles;
+mod semantic_check;
+mod semantic_terms;
+mod solver_bindings;
+mod source_scope;
 mod synonyms;
 mod type_quantification;
+mod variable_kinds;
 
 pub(super) fn check(source: &str) -> Vec<KindDiagnostic> {
     check_modules(&[resolve(source)])
@@ -63,3 +71,5 @@ pub(super) fn check_ok(source: &str) {
 pub(super) fn codes(errors: &[KindDiagnostic]) -> Vec<&'static str> {
     errors.iter().map(|error| error.code).collect()
 }
+
+mod declaration_order;

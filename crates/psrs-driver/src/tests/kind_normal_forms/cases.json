@@ -1,0 +1,322 @@
+[
+  {
+    "name": "parameter-alias",
+    "source": "module Main where\nimport Prelude\ntype Id a = a\ndata P (a :: Id Type) = P\nmain :: Int\nmain = case (P :: P Int) of\n  P -> 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "result-alias",
+    "source": "module Main where\nimport Prelude\ntype Id a = a\ndata P :: Type -> Id Type\ndata P a = P\nmain :: Int\nmain = case (P :: P Int) of\n  P -> 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "forall-binder-alias",
+    "source": "module Main where\nimport Prelude\ntype Id a = a\nkeep :: forall (a :: Id Type). a -> a\nkeep x = x\nmain :: Int\nmain = keep 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "inner-kind-ascription",
+    "source": "module Main where\nimport Prelude\ntype Id a = a\ndata P a = P\nmain :: Int\nmain = case (P :: P (Int :: Id Type)) of\n  P -> 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "imported-alias",
+    "source": "module Main where\nimport Prelude\nimport Defs as D\ndata P (a :: D.Id Type) = P\nmain :: Int\nmain = case (P :: P Int) of\n  P -> 42\n",
+    "support": "module Defs where\ntype Id a = a\n",
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "discard-valid-sort",
+    "source": "module Main where\nimport Prelude\ntype Drop (a :: Type) = Type\ndata P (a :: Drop Int) = P\nmain :: Int\nmain = case (P :: P Int) of\n  P -> 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "discard-invalid-sort",
+    "source": "module Main where\nimport Prelude\ntype Drop (a :: Type) = Type\ndata P (a :: Drop \"foo\") = P\nmain :: Int\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "partial-alias",
+    "source": "module Main where\nimport Prelude\ntype Id a = a\ndata P (a :: Id) = P\nmain :: Int\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "PartiallyAppliedSynonym"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "cyclic-alias",
+    "source": "module Main where\nimport Prelude\ntype A = B\ntype B = A\ndata P (a :: A) = P\nmain :: Int\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "CycleInTypeSynonym"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "nominal-kind-alias",
+    "source": "module Main where\nimport Prelude\ndata K = K\ntype Alias = K\ndata P (a :: Alias) = P\nmain :: Int\nmain = case P of\n  P -> 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "symbol-index-same",
+    "source": "module Main where\nimport Prelude\ndata K (s :: Symbol) = K\ndata P (a :: K \"foo\") = P\nkeep :: forall (a :: K \"foo\"). P a -> P a\nkeep x = x\nmain :: Int\nmain = case keep P of\n  P -> 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "symbol-index-different",
+    "source": "module Main where\nimport Prelude\ndata K (s :: Symbol) = K\ndata P (a :: K \"foo\") = P\nbad :: forall (a :: K \"bar\"). P a\nbad = P\nmain :: Int\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "int-index-same",
+    "source": "module Main where\nimport Prelude\ndata K (n :: Int) = K\ndata P (a :: K 1) = P\nkeep :: forall (a :: K 1). P a -> P a\nkeep x = x\nmain :: Int\nmain = case keep P of\n  P -> 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "int-index-different",
+    "source": "module Main where\nimport Prelude\ndata K (n :: Int) = K\ndata P (a :: K 1) = P\nbad :: forall (a :: K 2). P a\nbad = P\nmain :: Int\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "symbol-kind-alias-different",
+    "source": "module Main where\nimport Prelude\ndata K (s :: Symbol) = K\ntype Foo = K \"foo\"\ntype Bar = K \"bar\"\ndata P (a :: Foo) = P\nbad :: forall (a :: Bar). P a\nbad = P\nmain :: Int\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "literal-used-as-kind",
+    "source": "module Main where\nimport Prelude\ntype Bad = \"foo\"\ndata P (a :: Bad) = P\nmain :: Int\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "forall-kind-alias-value",
+    "source": "module Main where\nimport Prelude\ntype Id a = a\ndata Proxy :: forall k. k -> Type\ndata Proxy a = Proxy\nkeep :: forall k (a :: Id k). Proxy a -> Proxy a\nkeep x = x\nmain :: Int\nmain = case keep (Proxy :: Proxy \"foo\") of\n  Proxy -> 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "polykind-alias-after-annotation",
+    "source": "module Main where\nimport Prelude\ntype Id a = a\ndata Proxy a = Proxy\ndata Annotated (a :: Id Type) = Annotated\ndata Mixed = Mixed (Proxy (Id \"foo\")) (Proxy (Id Int))\nmain :: Int\nmain = case Mixed Proxy Proxy of\n  Mixed _ _ -> 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "function-kind-alias",
+    "source": "module Main where\nimport Prelude\ntype Arr a b = a -> b\ndata P (f :: Arr Type Type) = P\nmain :: Int\nmain = case (P :: P Array) of\n  P -> 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "row-kind-alias",
+    "source": "module Main where\nimport Prelude\ntype Id a = a\ndata P (r :: Row (Id Type)) = P\nmain :: Int\nmain = case (P :: P (x :: Int)) of\n  P -> 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "binder-discard-invalid",
+    "source": "module Main where\nimport Prelude\ntype Drop (a :: Type) = Type\nkeep :: forall (a :: Drop \"foo\"). a -> a\nkeep x = x\nmain :: Int\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "ascription-discard-invalid",
+    "source": "module Main where\nimport Prelude\ntype Drop (a :: Type) = Type\ndata P a = P\nmain :: Int\nmain = case (P :: P (Int :: Drop \"foo\")) of\n  P -> 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "result-discard-invalid",
+    "source": "module Main where\nimport Prelude\ntype Drop (a :: Type) = Type\ndata P :: Type -> Drop \"foo\"\ndata P a = P\nmain :: Int\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "imported-discard-invalid",
+    "source": "module Main where\nimport Prelude\nimport Defs as D\ndata P (a :: D.Drop \"foo\") = P\nmain :: Int\nmain = 42\n",
+    "support": "module Defs where\ntype Drop (a :: Type) = Type\n",
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "literal-kind-direct",
+    "source": "module Main where\nimport Prelude\ndata P (a :: \"foo\") = P\nmain :: Int\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "discard-unsaturated-alias",
+    "source": "module Main where\nimport Prelude\ntype Const a b = a\ntype Id a = a\ndata P (a :: Const Type Id) = P\nmain :: Int\nmain = case (P :: P Int) of\n  P -> 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "ascribed-kind-constructor",
+    "source": "module Main where\nimport Prelude\ndata K (s :: Symbol) = K\ndata P (a :: (K :: Symbol -> Type) \"foo\") = P\nkeep :: forall (a :: K \"foo\"). P a\nkeep = P\nmain :: Int\nmain = 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "ascribed-symbol-index",
+    "source": "module Main where\nimport Prelude\ndata K (s :: Symbol) = K\ndata P (a :: K (\"foo\" :: Symbol)) = P\nkeep :: forall (a :: K \"foo\"). P a\nkeep = P\nmain :: Int\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "ascribed-int-kind",
+    "source": "module Main where\nimport Prelude\ndata P (a :: (Int :: Type)) = P\nmain :: Int\nmain = case (P :: P 1) of\n  P -> 42\n",
+    "support": null,
+    "accepted": true,
+    "expected": 42,
+    "expected_codes": [],
+    "quantified_application": false
+  },
+  {
+    "name": "ascribed-int-kind-invalid",
+    "source": "module Main where\nimport Prelude\ndata P (a :: (Int :: Type)) = P\nmain :: Int\nmain = case (P :: P Int) of\n  P -> 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": false
+  },
+  {
+    "name": "forall-sort-same",
+    "source": "module Main where\nimport Prelude\ndata Proxy a = Proxy\nkeep :: forall (g :: forall (s :: Symbol). Type). Proxy g -> Proxy g\nkeep x = x\nbad :: forall (g :: forall (s :: Symbol). Type). Proxy g -> Proxy g\nbad = keep\nmain :: Int\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": true
+  },
+  {
+    "name": "forall-sort-different",
+    "source": "module Main where\nimport Prelude\ndata Proxy a = Proxy\nkeep :: forall (g :: forall (s :: Symbol). Type). Proxy g -> Proxy g\nkeep x = x\nbad :: forall (g :: forall (s :: Int). Type). Proxy g -> Proxy g\nbad = keep\nmain :: Int\nmain = 42\n",
+    "support": null,
+    "accepted": false,
+    "expected": null,
+    "expected_codes": [
+      "KindsDoNotUnify"
+    ],
+    "quantified_application": true
+  }
+]

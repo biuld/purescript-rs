@@ -14,11 +14,7 @@ impl Checker {
         parameters: &[(LocalId, InferType)],
     ) {
         self.scope.givens.clear();
-        self.scope.given_rigid.clear();
         for (constraint, (id, _)) in constraints.iter().zip(parameters) {
-            for argument in &constraint.arguments {
-                self.rigidify_given_argument(argument);
-            }
             self.scope
                 .givens
                 .push((constraint.clone(), WantedSolution::Given(*id)));
@@ -27,9 +23,6 @@ impl Checker {
 
     pub(in crate::typecheck) fn end_givens(&mut self) {
         self.scope.givens.clear();
-        for variable in self.scope.given_rigid.drain(..) {
-            self.state.rigid.remove(&variable);
-        }
     }
 
     /// Structural equality of two resolved inference types. Distinct unsolved

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Synonym {
     pub(super) parameters: Vec<String>,
-    body: hir::Type,
+    body: Option<hir::Type>,
     cyclic: bool,
 }
 
@@ -15,8 +15,8 @@ pub(super) fn collect(modules: &[hir::Module]) -> SynonymMap {
         .iter()
         .flat_map(|module| &module.types)
         .filter(|declaration| declaration.kind == hir::TypeDeclarationKind::TypeSynonym)
-        .filter_map(|declaration| {
-            Some((
+        .map(|declaration| {
+            (
                 declaration.id,
                 Synonym {
                     parameters: declaration
@@ -24,24 +24,22 @@ pub(super) fn collect(modules: &[hir::Module]) -> SynonymMap {
                         .iter()
                         .map(|parameter| parameter.name.clone())
                         .collect(),
-                    body: declaration.body.clone()?,
+                    body: declaration.body.clone(),
                     cyclic: false,
                 },
-            ))
+            )
         })
         .collect();
     let edges = definitions
         .iter()
-        .map(|(&id, item)| {
+        .filter_map(|(&id, item)| {
+            let body = item.body.as_ref()?;
             let mut references = Vec::new();
-            crate::kind::collect_type_ids(&item.body, &mut references);
-            (
+            crate::kind::collect_type_ids(body, &mut references);
+            Some((
                 id,
-                references
-                    .into_iter()
-                    .map(|id| (id, item.body.span))
-                    .collect(),
-            )
+                references.into_iter().map(|id| (id, body.span)).collect(),
+            ))
         })
         .collect();
     for (id, _) in crate::kind::detect_cycle(definitions.keys().copied(), &edges) {
@@ -52,7 +50,24 @@ pub(super) fn collect(modules: &[hir::Module]) -> SynonymMap {
     definitions
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ExpansionError {
+    MissingDefinition(TypeId),
+    MissingBody(TypeId),
+    InvalidReference(TypeId),
+    Cycle(TypeId),
+    Arity(TypeId),
+    Limit,
+}
+
 pub(crate) fn expand(ty: &hir::Type, synonyms: &SynonymMap) -> Option<hir::Type> {
+    try_expand(ty, synonyms).ok()
+}
+
+pub(crate) fn try_expand(
+    ty: &hir::Type,
+    synonyms: &SynonymMap,
+) -> Result<hir::Type, ExpansionError> {
     expand_inner(ty, synonyms, &mut 65_536, &mut 0)
 }
 
@@ -61,14 +76,23 @@ fn expand_inner(
     synonyms: &SynonymMap,
     fuel: &mut usize,
     next_fresh: &mut u32,
-) -> Option<hir::Type> {
+) -> Result<hir::Type, ExpansionError> {
     let kind = match &ty.kind {
-        TypeKind::Named(id)
-            if synonyms
-                .get(id)
-                .is_some_and(|item| item.parameters.is_empty()) =>
-        {
-            return expand_synonym(*id, Vec::new(), synonyms, fuel, next_fresh);
+        TypeKind::Named(id) if synonyms.contains_key(id) => {
+            let synonym = &synonyms[id];
+            if synonym.body.is_none() {
+                return Err(ExpansionError::MissingBody(*id));
+            }
+            if synonym.cyclic {
+                return Err(ExpansionError::Cycle(*id));
+            }
+            if synonym.parameters.is_empty() {
+                return expand_synonym(*id, Vec::new(), synonyms, fuel, next_fresh);
+            }
+            return Ok(ty.clone());
+        }
+        TypeKind::Opaque(id) if synonyms.contains_key(id) => {
+            return Err(ExpansionError::InvalidReference(*id));
         }
         TypeKind::Application(function, argument) => {
             let function = expand_inner(function, synonyms, fuel, next_fresh)?;
@@ -84,7 +108,7 @@ fn expand_inner(
             {
                 return expand_synonym(id, arguments, synonyms, fuel, next_fresh);
             }
-            return Some(applied);
+            return Ok(applied);
         }
         TypeKind::Function { parameter, result } => TypeKind::Function {
             parameter: Box::new(expand_inner(parameter, synonyms, fuel, next_fresh)?),
@@ -94,7 +118,7 @@ fn expand_inner(
             variables: variables
                 .iter()
                 .map(|variable| {
-                    Some(hir::TypeParameter {
+                    Ok(hir::TypeParameter {
                         name: variable.name.clone(),
                         name_span: variable.name_span,
                         kind: match &variable.kind {
@@ -104,7 +128,7 @@ fn expand_inner(
                         visible: variable.visible,
                     })
                 })
-                .collect::<Option<Vec<_>>>()?,
+                .collect::<Result<Vec<_>, ExpansionError>>()?,
             body: Box::new(expand_inner(body, synonyms, fuel, next_fresh)?),
         },
         TypeKind::Constrained { constraint, body } => TypeKind::Constrained {
@@ -129,9 +153,9 @@ fn expand_inner(
             expression: Box::new(expand_inner(expression, synonyms, fuel, next_fresh)?),
             kind: Box::new(expand_inner(kind, synonyms, fuel, next_fresh)?),
         },
-        _ => return Some(ty.clone()),
+        _ => return Ok(ty.clone()),
     };
-    Some(hir::Type {
+    Ok(hir::Type {
         kind,
         span: ty.span,
     })
@@ -142,11 +166,11 @@ fn expand_fields(
     synonyms: &SynonymMap,
     fuel: &mut usize,
     next_fresh: &mut u32,
-) -> Option<Vec<hir::TypeField>> {
+) -> Result<Vec<hir::TypeField>, ExpansionError> {
     fields
         .iter()
         .map(|field| {
-            Some(hir::TypeField {
+            Ok(hir::TypeField {
                 label: field.label.clone(),
                 label_span: field.label_span,
                 ty: expand_inner(&field.ty, synonyms, fuel, next_fresh)?,
@@ -162,11 +186,23 @@ fn expand_synonym(
     synonyms: &SynonymMap,
     fuel: &mut usize,
     next_fresh: &mut u32,
-) -> Option<hir::Type> {
-    let synonym = synonyms.get(&id)?;
-    if synonym.parameters.len() != arguments.len() || synonym.cyclic || *fuel == 0 {
-        return None;
+) -> Result<hir::Type, ExpansionError> {
+    let synonym = synonyms
+        .get(&id)
+        .ok_or(ExpansionError::MissingDefinition(id))?;
+    if synonym.parameters.len() != arguments.len() {
+        return Err(ExpansionError::Arity(id));
     }
+    if synonym.cyclic {
+        return Err(ExpansionError::Cycle(id));
+    }
+    if *fuel == 0 {
+        return Err(ExpansionError::Limit);
+    }
+    let body = synonym
+        .body
+        .as_ref()
+        .ok_or(ExpansionError::MissingBody(id))?;
     *fuel -= 1;
     let mapping = synonym
         .parameters
@@ -174,7 +210,7 @@ fn expand_synonym(
         .cloned()
         .zip(arguments)
         .collect::<HashMap<_, _>>();
-    let instantiated = hir::substitute_type_variables(&synonym.body, &mapping, next_fresh);
+    let instantiated = hir::substitute_type_variables(body, &mapping, next_fresh);
     expand_inner(&instantiated, synonyms, fuel, next_fresh)
 }
 
@@ -187,4 +223,47 @@ fn flatten_spine(ty: &hir::Type) -> (&hir::Type, Vec<hir::Type>) {
     }
     arguments.reverse();
     (head, arguments)
+}
+
+/// Counts only aliases that still owe arguments after transparent substitution.
+/// Builtin function constructors have no synonym saturation requirement.
+pub(crate) fn remaining_partial_applications(ty: &hir::Type, synonyms: &SynonymMap) -> usize {
+    let partial = |head: &hir::Type, count: usize| match &head.kind {
+        TypeKind::Named(id) | TypeKind::Opaque(id) => usize::from(
+            synonyms
+                .get(id)
+                .is_some_and(|alias| count < alias.parameters.len()),
+        ),
+        _ => 0,
+    };
+    let visit = |value: &hir::Type| remaining_partial_applications(value, synonyms);
+    match &ty.kind {
+        TypeKind::Application(..) => {
+            let (head, arguments) = flatten_spine(ty);
+            partial(head, arguments.len()) + arguments.iter().map(visit).sum::<usize>()
+        }
+        TypeKind::Named(_) | TypeKind::Opaque(_) => partial(ty, 0),
+        TypeKind::Function { parameter, result } => visit(parameter) + visit(result),
+        TypeKind::Forall { variables, body } => {
+            variables
+                .iter()
+                .filter_map(|variable| variable.kind.as_ref())
+                .map(visit)
+                .sum::<usize>()
+                + visit(body)
+        }
+        TypeKind::Constrained { constraint, body } => visit(constraint) + visit(body),
+        TypeKind::Row { fields, tail } | TypeKind::Record { fields, tail } => {
+            fields.iter().map(|field| visit(&field.ty)).sum::<usize>()
+                + tail.as_deref().map(visit).unwrap_or(0)
+        }
+        TypeKind::Kinded { expression, kind } => visit(expression) + visit(kind),
+        TypeKind::Variable(_)
+        | TypeKind::Wildcard
+        | TypeKind::Hole(_)
+        | TypeKind::Constructor(_)
+        | TypeKind::OperatorChain { .. }
+        | TypeKind::Integer(_)
+        | TypeKind::String(_) => 0,
+    }
 }
