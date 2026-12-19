@@ -44,23 +44,24 @@ impl Compiler<'_> {
         // every occurrence as a matrix column so bindings and refutable tests
         // cannot disappear when a label is selected more than once.
         let mut slots = Vec::new();
-        for index in 0..field_types.len() {
-            let occurrences = if record {
-                rows.iter()
+        if record {
+            for (index, (field_label, _)) in surface.record_fields.iter().enumerate() {
+                let occurrences = rows
+                    .iter()
                     .map(|row| match &row.patterns[column] {
                         SurfacePattern::Record { fields, .. } => fields
                             .iter()
-                            .filter(|(label, _)| label == &surface.record_fields[index].0)
+                            .filter(|(label, _)| label == field_label)
                             .count(),
                         _ => 0,
                     })
                     .max()
                     .unwrap_or(0)
-                    .max(1)
-            } else {
-                1
-            };
-            slots.extend((0..occurrences).map(|occurrence| (index, occurrence)));
+                    .max(1);
+                slots.extend((0..occurrences).map(|occurrence| (index, occurrence)));
+            }
+        } else {
+            slots.extend((0..field_types.len()).map(|index| (index, 0)));
         }
         let mut fields = Vec::with_capacity(slots.len());
         for &(index, occurrence) in &slots {

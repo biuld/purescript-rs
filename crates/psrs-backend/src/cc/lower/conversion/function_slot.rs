@@ -62,11 +62,11 @@ impl FunctionLowerer<'_> {
         let mut assignments = Vec::new();
         let producer = body.slot_capture(receiver, 0, closure(source), span, &mut assignments);
         let mut arguments = Vec::new();
-        for index in 0..prefix {
+        for (index, &parameter) in shape.parameters[..prefix].iter().enumerate() {
             arguments.push(body.slot_capture(
                 receiver,
                 index as u32 + 1,
-                shape.parameters[index],
+                parameter,
                 span,
                 &mut assignments,
             ));
